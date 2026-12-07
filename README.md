@@ -33,11 +33,13 @@ bash -c '
 set -e
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/share/icons"
 URL=$(curl -fsSL [https://api.github.com/repos/giomarhuacho150/klementine/releases/latest](https://api.github.com/repos/giomarhuacho150/klementine/releases/latest) | grep -io "https://[a-zA-Z0-9._:/-]*[.]AppImage" | head -n 1)
+if [ -z "$URL" ]; then echo "No se encontró el archivo AppImage en GitHub Releases."; exit 1; fi
 curl -fL "$URL" -o "$HOME/.local/bin/Klementine.AppImage"
 chmod +x "$HOME/.local/bin/Klementine.AppImage"
+rm -rf /tmp/squashfs-root
 cd /tmp && "$HOME/.local/bin/Klementine.AppImage" --appimage-extract "*.png" >/dev/null 2>&1 || true
 ICON=$(find /tmp/squashfs-root -type f -iname "*.png" -exec ls -S {} + 2>/dev/null | head -n 1)
-[ -n "$ICON" ] && cp "$ICON" "$HOME/.local/share/icons/klementine.png"
+if [ -n "$ICON" ]; then cp "$ICON" "$HOME/.local/share/icons/klementine.png"; fi
 rm -rf /tmp/squashfs-root
 cat > "$HOME/.local/share/applications/klementine.desktop" << EOF
 [Desktop Entry]
@@ -115,6 +117,8 @@ Cierra y vuelve a abrir Klementine. En **Ajustes → Actualizaciones → Informa
 - **Si usaste la Opción 1 (instalación automática):**
   ```bash
   rm -f ~/.local/bin/Klementine.AppImage ~/.local/share/applications/klementine.desktop ~/.local/share/icons/klementine.png
+  update-desktop-database ~/.local/share/applications 2>/dev/null || true
+  kbuildsycoca6 --noincremental 2>/dev/null || true
   ```
 - **Si usaste la Opción 2 (`.deb`):**
   ```bash
