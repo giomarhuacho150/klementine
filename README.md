@@ -32,10 +32,11 @@ No necesitas descargar nada a mano ni instalar programas extra. Abre tu terminal
 bash -c '
 set -e
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/share/icons"
-URL=$(curl -fsSL [https://api.github.com/repos/giomarhuacho150/klementine/releases/latest](https://api.github.com/repos/giomarhuacho150/klementine/releases/latest) | grep -io "https://[a-zA-Z0-9._:/-]*[.]AppImage" | head -n 1)
+URL=$(curl -fsSL https://api.github.com/repos/giomarhuacho150/klementine/releases/latest | grep -io "https://[a-zA-Z0-9._:/-]*[.]AppImage" | head -n 1)
 if [ -z "$URL" ]; then echo "No se encontró el archivo AppImage en GitHub Releases."; exit 1; fi
-curl -fL "$URL" -o "$HOME/.local/bin/Klementine.AppImage"
-chmod +x "$HOME/.local/bin/Klementine.AppImage"
+curl -fL "$URL" -o "$HOME/.local/bin/Klementine.AppImage.tmp"
+chmod +x "$HOME/.local/bin/Klementine.AppImage.tmp"
+mv -f "$HOME/.local/bin/Klementine.AppImage.tmp" "$HOME/.local/bin/Klementine.AppImage"
 rm -rf /tmp/squashfs-root
 cd /tmp && "$HOME/.local/bin/Klementine.AppImage" --appimage-extract "*.png" >/dev/null 2>&1 || true
 ICON=$(find /tmp/squashfs-root -type f -iname "*.png" -exec ls -S {} + 2>/dev/null | head -n 1)
@@ -101,7 +102,7 @@ Si quieres que los botones de **perfiles de CPU**, **ventiladores** y **Batería
 
 ```bash
 rm -rf /tmp/klementine-setup
-git clone --depth 1 [https://github.com/giomarhuacho150/klementine.git](https://github.com/giomarhuacho150/klementine.git) /tmp/klementine-setup
+git clone --depth 1 https://github.com/giomarhuacho150/klementine.git /tmp/klementine-setup
 sudo /tmp/klementine-setup/scripts/install-helper.sh
 rm -rf /tmp/klementine-setup
 ```
@@ -128,7 +129,7 @@ Cierra y vuelve a abrir Klementine. En **Ajustes → Actualizaciones → Informa
 - **Si además instalaste el helper opcional y quieres quitarlo:**
   ```bash
   rm -rf /tmp/klementine-setup
-  git clone --depth 1 [https://github.com/giomarhuacho150/klementine.git](https://github.com/giomarhuacho150/klementine.git) /tmp/klementine-setup
+  git clone --depth 1 https://github.com/giomarhuacho150/klementine.git /tmp/klementine-setup
   sudo /tmp/klementine-setup/scripts/uninstall-helper.sh
   rm -rf /tmp/klementine-setup
   ```
@@ -209,7 +210,7 @@ sudo dnf install -y @development-tools curl openssl-devel gtk3-devel \
 ### 2. Clonar e instalar dependencias del proyecto
 
 ```bash
-git clone [https://github.com/giomarhuacho150/klementine.git](https://github.com/giomarhuacho150/klementine.git)
+git clone https://github.com/giomarhuacho150/klementine.git
 cd klementine
 pnpm install
 ```
