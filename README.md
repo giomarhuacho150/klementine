@@ -22,47 +22,49 @@ Klementine es una aplicación de escritorio ligera construida con **Tauri v2 (Ru
 
 ---
 
-## Instalación en 1 minuto
+## Instalación rápida
 
-Entra en la [**web oficial**](https://giomarhuacho150.github.io/klementine/) o en [**GitHub Releases**](https://github.com/giomarhuacho150/klementine/releases/latest) y descarga **solo el archivo que corresponde a tu sistema** (no descargues `Source code (zip)` salvo que quieras programar):
+### Opción 1 — Instalación automática en 1 paso (CachyOS, Arch, Fedora, openSUSE y cualquier Linux)
 
-| Tu sistema Linux | Archivo que debes descargar |
-| :--- | :--- |
-| **CachyOS, Arch, EndeavourOS, Fedora, openSUSE, SteamOS u otras distros** | `Klementine_*_amd64.AppImage` |
-| **Ubuntu, Debian, Linux Mint, Pop!_OS, Zorin OS** | `Klementine_*_amd64.deb` |
-
----
-
-### Si descargaste `.AppImage` (Arch, CachyOS, Fedora, cualquier Linux)
-
-#### Opción A — Sin usar la terminal (la más fácil)
-1. Abre tu carpeta de **Descargas**.
-2. Haz **clic derecho** sobre el archivo `Klementine_...AppImage` → **Propiedades** → pestaña **Permisos**.
-3. Marca la casilla **Es ejecutable** (o *Permitir ejecutar el archivo como un programa*) y pulsa **Aceptar**.
-4. Haz **doble clic** sobre el archivo para abrir Klementine.
-
-#### Opción B — Desde la terminal
-1. Abre tu carpeta de **Descargas** y abre una terminal **dentro de esa carpeta** (en KDE/Dolphin pulsa `F4`; en casi cualquier otro escritorio haz clic derecho en un espacio vacío → *Abrir en terminal*).
-2. Copia y pega esto:
+No necesitas descargar nada a mano ni instalar programas extra. Abre tu terminal (por ejemplo **Konsole**), copia y pega este bloque y pulsa `Enter`. Descargará la última versión, la guardará en una carpeta fija y la añadirá automáticamente a tu menú de aplicaciones con su icono:
 
 ```bash
-chmod +x Klementine_*.AppImage
-./Klementine_*.AppImage
+bash -c '
+set -e
+mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/share/icons"
+URL=$(curl -fsSL [https://api.github.com/repos/giomarhuacho150/klementine/releases/latest](https://api.github.com/repos/giomarhuacho150/klementine/releases/latest) | grep -io "https://[a-zA-Z0-9._:/-]*[.]AppImage" | head -n 1)
+curl -fL "$URL" -o "$HOME/.local/bin/Klementine.AppImage"
+chmod +x "$HOME/.local/bin/Klementine.AppImage"
+cd /tmp && "$HOME/.local/bin/Klementine.AppImage" --appimage-extract "*.png" >/dev/null 2>&1 || true
+ICON=$(find /tmp/squashfs-root -type f -iname "*.png" -exec ls -S {} + 2>/dev/null | head -n 1)
+[ -n "$ICON" ] && cp "$ICON" "$HOME/.local/share/icons/klementine.png"
+rm -rf /tmp/squashfs-root
+cat > "$HOME/.local/share/applications/klementine.desktop" << EOF
+[Desktop Entry]
+Type=Application
+Name=Klementine
+Comment=Control térmico, de CPU, ventiladores y batería para Linux
+Exec=$HOME/.local/bin/Klementine.AppImage
+Icon=$HOME/.local/share/icons/klementine.png
+Terminal=false
+Categories=System;Utility;
+StartupWMClass=klementine
+EOF
+update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+kbuildsycoca6 --noincremental 2>/dev/null || true
+echo "Listo. Ya puedes abrir Klementine desde tu menú de aplicaciones."
+'
 ```
 
-#### ¿Quieres que Klementine aparezca en tu menú de aplicaciones con su icono?
-Los archivos `.AppImage` son portables y no se añaden solos al menú de inicio. La forma más cómoda (sin comandos) es:
-1. Instala **Gear Lever** desde tu tienda de apps (**Discover** / **Software** / Flatpak).
-2. Abre Gear Lever, arrastra dentro tu archivo `Klementine_...AppImage` y pulsa **Añadir al menú de aplicaciones**.
-
-> **Consejo:** si activas el arranque automático dentro de Klementine, no borres ni muevas el archivo `.AppImage` de su carpeta (Gear Lever lo guarda automáticamente en un sitio fijo para que no se rompa).
+Cuando termine, abre tu menú de aplicaciones, busca **Klementine** y ábrela.
 
 ---
 
-### Si descargaste `.deb` (Ubuntu, Debian, Linux Mint, Pop!_OS)
+### Opción 2 — Ubuntu, Debian, Linux Mint, Pop!_OS (`.deb`)
 
-1. Haz doble clic en `Klementine_...deb` para abrirlo con tu tienda de software y pulsa **Instalar**.
-2. O, si prefieres terminal, ábrela **dentro de tu carpeta de Descargas** y ejecuta:
+1. Descarga el archivo `Klementine_*_amd64.deb` desde la [**web oficial**](https://giomarhuacho150.github.io/klementine/) o [**GitHub Releases**](https://github.com/giomarhuacho150/klementine/releases/latest).
+2. Haz **doble clic** sobre el archivo descargado para abrirlo en tu tienda de software y pulsa **Instalar**.
+3. *(Alternativa por terminal)* Abre la terminal **dentro de tu carpeta de Descargas** y ejecuta:
 
 ```bash
 sudo apt install ./Klementine_*.deb
@@ -72,11 +74,28 @@ El paquete `.deb` añade Klementine automáticamente a tu menú de aplicaciones 
 
 ---
 
+### Opción 3 — Sin usar la terminal (AppImage + Gear Lever paso a paso)
+
+Si prefieres no tocar la terminal en Arch, CachyOS o Fedora, puedes instalar el `.AppImage` de forma visual usando **Gear Lever** (un gestor gratuito que coloca los `.AppImage` en tu menú de apps con un clic):
+
+1. **Descarga Klementine:** entra en la [**web oficial**](https://giomarhuacho150.github.io/klementine/) y pulsa **Descargar .AppImage**.
+2. **Instala Gear Lever (una sola vez):**
+   - Abre la tienda de aplicaciones de tu sistema (**Discover** en KDE/CachyOS, o **Software** en GNOME).
+   - Busca **`Gear Lever`** en el buscador y pulsa **Instalar**.
+   - *(Si no aparece en tu tienda, puedes obtenerlo desde [Flathub — Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) o en CachyOS/Arch con `paru -S gearlever`).*
+3. **Añade Klementine a tus apps:**
+   - Abre **Gear Lever**.
+   - Arrastra el archivo `Klementine_...AppImage` desde tu carpeta de **Descargas** hacia la ventana de Gear Lever (o pulsa el botón **`+`** arriba a la izquierda para elegirlo).
+   - Pulsa **Mover al menú de aplicaciones** (*Move to the app menu*).
+4. ¡Listo! Ya puedes cerrar Gear Lever y abrir **Klementine** directamente desde tu menú de aplicaciones (incluso puedes borrar o limpiar tu carpeta de Descargas sin romperla).
+
+---
+
 ### Paso opcional: activar control de ventiladores, CPU y límite de batería al 80%
 
 Por seguridad, al abrirla por primera vez Klementine arranca en modo **Solo lectura**: podrás ver todas las temperaturas, RPM, uso por núcleo, GPU y diagnóstico sin permisos de administrador.
 
-Si quieres que los botones de **perfiles de CPU**, **ventiladores** y **Batería 80%** modifiquen tu equipo de forma segura (sin ejecutar la interfaz como `root`), abre cualquier terminal y pega este bloque (te pedirá tu contraseña una sola vez):
+Si quieres que los botones de **perfiles de CPU**, **ventiladores** y **Batería 80%** controlen tu equipo sin ejecutar la interfaz como `root`, pega este bloque en cualquier terminal (te pedirá tu contraseña una sola vez):
 
 ```bash
 rm -rf /tmp/klementine-setup
@@ -91,22 +110,24 @@ Cierra y vuelve a abrir Klementine. En **Ajustes → Actualizaciones → Informa
 
 ---
 
-### Problemas frecuentes
+### Cómo desinstalar Klementine
 
-- **La terminal dice `No hay coincidencias` o `No such file or directory`:** abriste la terminal en tu carpeta personal en lugar de dentro de **Descargas**. Entra primero con `cd ~/Descargas` (o `cd ~/Downloads` si tu sistema está en inglés) y vuelve a pegar el comando.
-- **No veo Klementine en mi menú de aplicaciones:** si usaste el `.AppImage`, usa **Gear Lever** como se explica arriba para añadirlo al menú con su icono.
-- **El `.AppImage` no abre al hacer doble clic en Ubuntu/Debian:** en sistemas basados en Debian es mejor descargar el paquete `.deb`. Si aun así quieres usar el `.AppImage`, ejecútalo con `./Klementine_*.AppImage --appimage-extract-and-run`.
-- **Cómo desinstalar Klementine:**
-  - Si usaste `.AppImage`: borra el archivo (o quítalo desde Gear Lever).
-  - Si usaste `.deb`: ejecuta `sudo apt remove klementine`.
-  - Si instalaste el helper opcional y quieres quitarlo también:
-
-```bash
-rm -rf /tmp/klementine-setup
-git clone --depth 1 [https://github.com/giomarhuacho150/klementine.git](https://github.com/giomarhuacho150/klementine.git) /tmp/klementine-setup
-sudo /tmp/klementine-setup/scripts/uninstall-helper.sh
-rm -rf /tmp/klementine-setup
-```
+- **Si usaste la Opción 1 (instalación automática):**
+  ```bash
+  rm -f ~/.local/bin/Klementine.AppImage ~/.local/share/applications/klementine.desktop ~/.local/share/icons/klementine.png
+  ```
+- **Si usaste la Opción 2 (`.deb`):**
+  ```bash
+  sudo apt remove klementine
+  ```
+- **Si usaste la Opción 3 (Gear Lever):** abre Gear Lever, entra en Klementine y pulsa **Eliminar**.
+- **Si además instalaste el helper opcional y quieres quitarlo:**
+  ```bash
+  rm -rf /tmp/klementine-setup
+  git clone --depth 1 [https://github.com/giomarhuacho150/klementine.git](https://github.com/giomarhuacho150/klementine.git) /tmp/klementine-setup
+  sudo /tmp/klementine-setup/scripts/uninstall-helper.sh
+  rm -rf /tmp/klementine-setup
+  ```
 
 ---
 
