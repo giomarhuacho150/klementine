@@ -1,0 +1,293 @@
+#!/bin/sh
+# klementine-helper — Privileged sysfs writer for Klementine (Acer Nitro / Linux)
+# Executed exclusively via pkexec with strict subcommand and range validation.
+
+set -eu
+export PATH="/usr/bin:/bin"
+export LC_ALL="C"
+umask 022
+
+NITRO_DIR="/sys/devices/platform/acer-wmi/nitro_sense"
+PREDATOR_DIR="/sys/devices/platform/acer-wmi/predator_sense"
+INTEL_PSTATE_DIR="/sys/devices/system/cpu/intel_pstate"
+CPUFREQ_BOOST="/sys/devices/system/cpu/cpufreq/boost"
+
+resolve_acer_dir() {
+    if [ -d "$NITRO_DIR" ]; then
+        printf '%s' "$NITRO_DIR"
+    elif [ -d "$PREDATOR_DIR" ]; then
+        printf '%s' "$PREDATOR_DIR"
+    else
+        printf ''
+    fi
+}
+
+is_uint_in_range() {
+    val="$1"
+    min_v="$2"
+    max_v="$3"
+    case "$val" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "$val" -ge "$min_v" ] && [ "$val" -le "$max_v" ]
+}
+
+write_if_writable() {
+    target_path="$1"
+    target_val="$2"
+    if [ -w "$target_path" ]; then
+        printf '%s' "$target_val" > "$target_path" 2>/dev/null || true
+    fi
+}
+
+# Unificado con set_cpu_profile() de nitro.sh:
+# Escribe siempre los 4 nodos juntos:
+#   1) intel_pstate/no_turbo
+#   2) intel_pstate/max_perf_pct (respaldo scaling_max_freq solo si no hay intel_pstate)
+#   3) cpufreq/boost (si existe)
+#   4) cpufreq/policy*/energy_performance_preference
+set_cpu_profile() {
+    req_no_turbo="$1"
+    req_pct="$2"
+    req_boost="$3"
+    req_epp="$4"
+    applied=0
+
+    has_intel_pstate=0
+    if [ -e "$INTEL_PSTATE_DIR/max_perf_pct" ] || [ -e "$INTEL_PSTATE_DIR/no_turbo" ]; then
+        has_intel_pstate=1
+    fi
+
+    # 1 y 2. intel_pstate/no_turbo + intel_pstate/max_perf_pct
+    if [ "$has_intel_pstate" -eq 1 ]; then
+        if [ "$req_no_turbo" = "0" ] && [ -e "$INTEL_PSTATE_DIR/no_turbo" ]; then
+            write_if_writable "$INTEL_PSTATE_DIR/no_turbo" "0"
+            applied=1
+        fi
+
+        if [ -e "$INTEL_PSTATE_DIR/min_perf_pct" ]; then
+            cur_min=$(cat "$INTEL_PSTATE_DIR/min_perf_pct" 2>/dev/null || printf '0')
+            case "$cur_min" in
+                ''|*[!0-9]*) cur_min=0 ;;
+            esac
+            if [ "$cur_min" -gt "$req_pct" ]; then
+                write_if_writable "$INTEL_PSTATE_DIR/min_perf_pct" "$req_pct"
+            fi
+        fi
+
+        if [ -e "$INTEL_PSTATE_DIR/max_perf_pct" ]; then
+            write_if_writable "$INTEL_PSTATE_DIR/max_perf_pct" "$req_pct"
+            applied=1
+        fi
+
+        if [ "$req_no_turbo" = "1" ] && [ -e "$INTEL_PSTATE_DIR/no_turbo" ]; then
+            write_if_writable "$INTEL_PSTATE_DIR/no_turbo" "1"
+            applied=1
+        fi
+
+        if [ "$req_epp" = "performance" ] && [ -e "$INTEL_PSTATE_DIR/hwp_dynamic_boost" ]; then
+            write_if_writable "$INTEL_PSTATE_DIR/hwp_dynamic_boost" "1"
+        fi
+    fi
+
+    # 3. cpufreq/boost (si existe)
+    if [ -e "$CPUFREQ_BOOST" ]; then
+        write_if_writable "$CPUFREQ_BOOST" "$req_boost"
+        applied=1
+    fi
+
+    # 4. Todos los cpufreq/policy*/energy_performance_preference
+    for policy_dir in /sys/devices/system/cpu/cpufreq/policy*; do
+        [ -d "$policy_dir" ] || continue
+
+        if [ -e "$policy_dir/energy_performance_preference" ]; then
+            # Asegura powersave primero para que intel_pstate acepte cualquier EPP sin EBUSY
+            write_if_writable "$policy_dir/scaling_governor" "powersave"
+
+            avail=""
+            if [ -r "$policy_dir/energy_performance_available_preferences" ]; then
+                avail=$(cat "$policy_dir/energy_performance_available_preferences")
+            fi
+
+            chosen_epp="$req_epp"
+            if [ -n "$avail" ]; then
+                case " $avail " in
+                    *" $req_epp "*) chosen_epp="$req_epp" ;;
+                    *)
+                        if [ "$req_epp" = "balance_power" ]; then
+                            chosen_epp="power"
+                        fi
+                        ;;
+                esac
+            fi
+
+            write_if_writable "$policy_dir/energy_performance_preference" "$chosen_epp"
+            applied=1
+        elif [ -e "$policy_dir/scaling_governor" ]; then
+            if [ "$req_epp" = "performance" ]; then
+                write_if_writable "$policy_dir/scaling_governor" "performance"
+            else
+                write_if_writable "$policy_dir/scaling_governor" "powersave"
+            fi
+            applied=1
+        fi
+
+        # Respaldo genérico cpufreq/scaling_max_freq SOLO en sistemas sin intel_pstate
+        if [ "$has_intel_pstate" -eq 0 ] && [ -r "$policy_dir/cpuinfo_max_freq" ] && [ -w "$policy_dir/scaling_max_freq" ]; then
+            max_khz=$(cat "$policy_dir/cpuinfo_max_freq" 2>/dev/null || printf '0')
+            min_khz=$(cat "$policy_dir/cpuinfo_min_freq" 2>/dev/null || printf '0')
+            case "$max_khz" in ''|*[!0-9]*) continue ;; esac
+            case "$min_khz" in ''|*[!0-9]*) min_khz=0 ;; esac
+            [ "$max_khz" -gt 0 ] || continue
+
+            if [ "$req_pct" -ge 100 ]; then
+                target_khz="$max_khz"
+            else
+                target_khz=$(( max_khz * req_pct / 100 ))
+                if [ "$target_khz" -lt "$min_khz" ]; then
+                    target_khz="$min_khz"
+                fi
+            fi
+
+            write_if_writable "$policy_dir/scaling_max_freq" "$target_khz"
+            applied=1
+        fi
+    done
+
+    if [ "$applied" -eq 0 ]; then
+        echo "Control de perfil y límite de CPU no disponible en este equipo" >&2
+        exit 3
+    fi
+}
+
+apply_named_cpu_profile() {
+    profile_name="$1"
+    custom_pct="${2:-}"
+
+    case "$profile_name" in
+        eco|quiet)
+            set_cpu_profile "1" "50" "0" "balance_power"
+            ;;
+        gaming|balanced)
+            set_cpu_profile "0" "90" "1" "balance_performance"
+            ;;
+        turbo|performance|max)
+            set_cpu_profile "0" "100" "1" "performance"
+            ;;
+        custom)
+            if ! is_uint_in_range "$custom_pct" 50 100; then
+                echo "Porcentaje inválido para custom (esperado entero entre 50 y 100)" >&2
+                exit 2
+            fi
+            if [ "$custom_pct" -ge 95 ]; then
+                set_cpu_profile "0" "$custom_pct" "1" "performance"
+            else
+                set_cpu_profile "0" "$custom_pct" "1" "balance_performance"
+            fi
+            ;;
+        *)
+            echo "Perfil de CPU inválido (esperado: eco, gaming, turbo o custom <50-100>)" >&2
+            exit 2
+            ;;
+    esac
+}
+
+cmd="${1:-}"
+
+case "$cmd" in
+    battery-limiter)
+        val="${2:-}"
+        case "$val" in
+            0|1) ;;
+            *)
+                echo "Valor inválido para battery-limiter (esperado: 0 o 1)" >&2
+                exit 2
+                ;;
+        esac
+        acer_dir="$(resolve_acer_dir)"
+        if [ -z "$acer_dir" ] || [ ! -e "$acer_dir/battery_limiter" ]; then
+            echo "Nodo battery_limiter no disponible en este equipo" >&2
+            exit 3
+        fi
+        printf '%s' "$val" > "$acer_dir/battery_limiter"
+        ;;
+
+    fan-speed)
+        cpu_pct="${2:-}"
+        gpu_pct="${3:-}"
+        if ! is_uint_in_range "$cpu_pct" 0 100 || ! is_uint_in_range "$gpu_pct" 0 100; then
+            echo "Valores inválidos para fan-speed (esperado: 0..100 0..100)" >&2
+            exit 2
+        fi
+        acer_dir="$(resolve_acer_dir)"
+        if [ -z "$acer_dir" ] || [ ! -e "$acer_dir/fan_speed" ]; then
+            echo "Nodo fan_speed no disponible en este equipo" >&2
+            exit 3
+        fi
+        printf '%s,%s' "$cpu_pct" "$gpu_pct" > "$acer_dir/fan_speed"
+        ;;
+
+    power-mode)
+        mode="${2:-}"
+        acer_dir="$(resolve_acer_dir)"
+        case "$mode" in
+            quiet)
+                apply_named_cpu_profile "eco"
+                if [ -n "$acer_dir" ] && [ -e "$acer_dir/fan_speed" ]; then
+                    printf '0,0' > "$acer_dir/fan_speed"
+                fi
+                ;;
+            balanced)
+                apply_named_cpu_profile "gaming"
+                if [ -n "$acer_dir" ] && [ -e "$acer_dir/fan_speed" ]; then
+                    printf '0,0' > "$acer_dir/fan_speed"
+                fi
+                ;;
+            turbo)
+                apply_named_cpu_profile "turbo"
+                if [ -n "$acer_dir" ] && [ -e "$acer_dir/fan_speed" ]; then
+                    printf '80,80' > "$acer_dir/fan_speed"
+                fi
+                ;;
+            *)
+                echo "Modo de energía inválido (esperado: quiet, balanced o turbo)" >&2
+                exit 2
+                ;;
+        esac
+        ;;
+
+    power-profile)
+        mode="${2:-}"
+        case "$mode" in
+            quiet|balanced|performance)
+                apply_named_cpu_profile "$mode"
+                ;;
+            *)
+                echo "Perfil de energía inválido (esperado: quiet, balanced o performance)" >&2
+                exit 2
+                ;;
+        esac
+        ;;
+
+    cpu-limit)
+        limit_mode="${2:-}"
+        custom_val="${3:-}"
+        case "$limit_mode" in
+            eco|gaming|turbo|max)
+                apply_named_cpu_profile "$limit_mode"
+                ;;
+            custom)
+                apply_named_cpu_profile "custom" "$custom_val"
+                ;;
+            *)
+                echo "Límite de CPU inválido (esperado: eco, gaming, turbo o custom <50-100>)" >&2
+                exit 2
+                ;;
+        esac
+        ;;
+
+    *)
+        echo "Uso: klementine-helper {battery-limiter <0|1> | fan-speed <0..100> <0..100> | power-mode <quiet|balanced|turbo> | power-profile <quiet|balanced|performance> | cpu-limit <eco|gaming|turbo|custom 50..100>}" >&2
+        exit 2
+        ;;
+esac

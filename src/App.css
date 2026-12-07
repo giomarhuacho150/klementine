@@ -1,0 +1,882 @@
+@import "tailwindcss";
+
+@property --km-bg-glow {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #18181b;
+}
+
+:root,
+html[data-theme="dark"],
+html[data-theme="adaptive"] {
+  color-scheme: dark;
+  --km-bg: #0e0e10;
+  --km-bg-glow-solid: #18181b;
+  --km-bg-glow: var(--km-bg-glow-solid);
+  --km-bg-radial: radial-gradient(
+    ellipse 82% 68% at 44% 2%,
+    var(--km-bg-glow) 0%,
+    transparent 68%
+  );
+  --km-surface-solid: #1e1e21;
+  --km-surface-ambient: rgba(24, 24, 29, 0.78);
+  --km-surface-elevated-solid: #212124;
+  --km-surface-elevated-ambient: rgba(31, 31, 37, 0.85);
+  --km-surface-subtle-solid: #242428;
+  --km-surface-subtle-ambient: rgba(35, 35, 43, 0.72);
+  --km-surface-hover-solid: #26262a;
+  --km-surface-hover-ambient: rgba(42, 42, 50, 0.88);
+  --km-surface: var(--km-surface-solid);
+  --km-surface-elevated: var(--km-surface-elevated-solid);
+  --km-surface-subtle: var(--km-surface-subtle-solid);
+  --km-surface-hover: var(--km-surface-hover-solid);
+  --km-card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.095),
+    0 12px 30px -14px rgba(0, 0, 0, 0.48),
+    0 2px 6px -2px rgba(0, 0, 0, 0.24);
+  --km-card-shadow-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 15px 36px -14px rgba(0, 0, 0, 0.58),
+    0 3px 8px -2px rgba(0, 0, 0, 0.28);
+  --km-pill-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 4px 12px -6px rgba(0, 0, 0, 0.36);
+  --km-spot-surface: color-mix(in srgb, var(--km-accent) 7%, transparent);
+  --km-spot-border: color-mix(in srgb, var(--km-accent) 26%, transparent);
+  --km-thermal-warm: #e2a45b;
+  --km-hud-ok: #68c996;
+  --km-hud-hot: #e36f65;
+  --km-ambient-img-opacity: 0.36;
+  --km-ambient-scrim: rgba(11, 11, 14, 0.62);
+  --km-nav-bg: rgba(34, 34, 37, 0.88);
+  --km-nav-border: rgba(255, 255, 255, 0.11);
+  --km-nav-halo: radial-gradient(
+    ellipse at center,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.16) 42%,
+    rgba(255, 255, 255, 0.04) 70%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  --km-nav-pill-shadow: 0 0 38px 10px rgba(255, 255, 255, 0.22);
+  --km-border: rgba(255, 255, 255, 0.08);
+  --km-border-hover: rgba(255, 255, 255, 0.14);
+  --km-divider: rgba(255, 255, 255, 0.07);
+  --km-text-heading: #ededef;
+  --km-text-primary: #e6e6e8;
+  --km-text-strong: #d4d4da;
+  --km-text-secondary: #a8a8ae;
+  --km-text-muted: #8e8e95;
+  --km-text-faint: #6e6e75;
+  --km-accent: #e6e6e8;
+  --km-accent-hover: #f2f2f4;
+  --km-on-accent: #141416;
+  --km-accent-fg: var(--km-on-accent);
+  --km-track: #323236;
+  --km-switch-knob-off: #e6e6e8;
+  --km-switch-knob-on: #1e1e21;
+  --km-dot-inactive: #5a5a62;
+  --km-overlay-scrim: rgba(14, 14, 16, 0.82);
+  --km-overlay-card: rgba(25, 25, 29, 0.95);
+  --km-overlay-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --km-guide-stroke: rgba(230, 230, 232, 0.36);
+  --km-guide-spot-border: rgba(230, 230, 232, 0.3);
+  --km-guide-spot-bg: rgba(255, 255, 255, 0.025);
+  --km-guide-frame-border: rgba(230, 230, 232, 0.16);
+  --km-photo-halo: transparent;
+  --km-scroll-thumb: rgba(255, 255, 255, 0.13);
+  --km-scroll-thumb-hover: rgba(255, 255, 255, 0.24);
+  --km-input-bg: rgba(23, 23, 26, 0.94);
+  --km-input-placeholder: #72727a;
+  --km-splash-sheen: rgba(255, 255, 255, 0.75);
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --km-bg: #f3f3f5;
+  --km-bg-glow-solid: #ffffff;
+  --km-bg-glow: var(--km-bg-glow-solid);
+  --km-bg-radial: radial-gradient(
+    ellipse 80% 70% at 42% 6%,
+    var(--km-bg-glow) 0%,
+    transparent 66%
+  );
+  --km-surface-solid: #ffffff;
+  --km-surface-ambient: rgba(255, 255, 255, 0.8);
+  --km-surface-elevated-solid: #fafafa;
+  --km-surface-elevated-ambient: rgba(255, 255, 255, 0.86);
+  --km-surface-subtle-solid: #f4f4f6;
+  --km-surface-subtle-ambient: rgba(244, 244, 248, 0.72);
+  --km-surface-hover-solid: #efeff2;
+  --km-surface-hover-ambient: rgba(240, 240, 245, 0.89);
+  --km-surface: var(--km-surface-solid);
+  --km-surface-elevated: var(--km-surface-elevated-solid);
+  --km-surface-subtle: var(--km-surface-subtle-solid);
+  --km-surface-hover: var(--km-surface-hover-solid);
+  --km-card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 10px 28px -14px rgba(15, 23, 42, 0.13),
+    0 2px 6px -2px rgba(15, 23, 42, 0.05);
+  --km-card-shadow-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 0.99),
+    0 14px 32px -14px rgba(15, 23, 42, 0.18),
+    0 3px 8px -2px rgba(15, 23, 42, 0.06);
+  --km-pill-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 3px 10px -6px rgba(15, 23, 42, 0.11);
+  --km-spot-surface: color-mix(in srgb, var(--km-accent) 4.5%, transparent);
+  --km-spot-border: color-mix(in srgb, var(--km-accent) 18%, transparent);
+  --km-thermal-warm: #c47d2c;
+  --km-hud-ok: #2e9a65;
+  --km-hud-hot: #cf4f45;
+  --km-ambient-img-opacity: 0.24;
+  --km-ambient-scrim: rgba(243, 243, 246, 0.72);
+  --km-nav-bg: rgba(255, 255, 255, 0.9);
+  --km-nav-border: rgba(0, 0, 0, 0.09);
+  --km-nav-halo: radial-gradient(
+    ellipse at center,
+    rgba(24, 24, 27, 0.1) 0%,
+    rgba(24, 24, 27, 0.04) 45%,
+    rgba(24, 24, 27, 0) 75%
+  );
+  --km-nav-pill-shadow: 0 2px 14px rgba(0, 0, 0, 0.14);
+  --km-border: rgba(0, 0, 0, 0.08);
+  --km-border-hover: rgba(0, 0, 0, 0.15);
+  --km-divider: rgba(0, 0, 0, 0.07);
+  --km-text-heading: #141416;
+  --km-text-primary: #141416;
+  --km-text-strong: #26262b;
+  --km-text-secondary: #5c5c66;
+  --km-text-muted: #686873;
+  --km-text-faint: #787884;
+  --km-accent: #18181b;
+  --km-accent-hover: #2c2c32;
+  --km-on-accent: #fafafa;
+  --km-accent-fg: var(--km-on-accent);
+  --km-track: #e2e2e7;
+  --km-switch-knob-off: #ffffff;
+  --km-switch-knob-on: #fafafa;
+  --km-dot-inactive: #b4b4be;
+  --km-overlay-scrim: rgba(243, 243, 245, 0.86);
+  --km-overlay-card: rgba(255, 255, 255, 0.97);
+  --km-overlay-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+  --km-guide-stroke: rgba(24, 24, 27, 0.34);
+  --km-guide-spot-border: rgba(24, 24, 27, 0.28);
+  --km-guide-spot-bg: rgba(24, 24, 27, 0.035);
+  --km-guide-frame-border: rgba(24, 24, 27, 0.18);
+  --km-photo-halo: transparent;
+  --km-scroll-thumb: rgba(0, 0, 0, 0.16);
+  --km-scroll-thumb-hover: rgba(0, 0, 0, 0.28);
+  --km-input-bg: rgba(246, 246, 248, 0.94);
+  --km-input-placeholder: #8a8a94;
+  --km-splash-sheen: rgba(255, 255, 255, 0.6);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--km-bg);
+    color: var(--km-text-primary);
+    opacity: 1 !important;
+    font-family: system-ui, -apple-system, "Inter", "Noto Sans", sans-serif;
+    font-variant-numeric: normal;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    user-select: none;
+    -webkit-user-select: none;
+    overflow: hidden;
+    transition:
+      background-color 280ms ease,
+      color 350ms ease;
+  }
+
+  input,
+  textarea {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  button:focus,
+  button:focus-visible,
+  input:focus,
+  input:focus-visible,
+  textarea:focus,
+  textarea:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+}
+
+.font-mono-num {
+  font-family:
+    "JetBrains Mono", "JetBrainsMono Nerd Font", "JetBrainsMonoNL Nerd Font",
+    "JetBrainsMono NF", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.km-shell {
+  background-color: var(--km-shell-bg, var(--km-bg));
+  background-image: var(--km-bg-radial);
+  color: var(--km-text-primary);
+  border: 1px solid var(--km-border);
+  transition:
+    background-color 280ms ease,
+    --km-bg-glow 350ms ease,
+    border-color 280ms ease,
+    color 350ms ease;
+}
+
+.km-mini-hud {
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  background-color: var(--km-surface-solid);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.04) 0%,
+    rgba(0, 0, 0, 0.06) 100%
+  );
+  color: var(--km-text-primary);
+  border: 1px solid var(--km-border-hover);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="light"] .km-mini-hud {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(243, 243, 247, 0.96) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+html[data-transparency="ambient"] .km-shell {
+  --km-shell-bg: var(--km-bg);
+  --km-bg-glow: transparent;
+  --km-surface: var(--km-surface-ambient);
+  --km-surface-elevated: var(--km-surface-elevated-ambient);
+  --km-surface-subtle: var(--km-surface-subtle-ambient);
+  --km-surface-hover: var(--km-surface-hover-ambient);
+}
+
+html[data-transparency="solid"] .km-shell {
+  --km-shell-bg: var(--km-bg);
+  --km-bg-glow: var(--km-bg-glow-solid);
+  --km-surface: var(--km-surface-solid);
+  --km-surface-elevated: var(--km-surface-elevated-solid);
+  --km-surface-subtle: var(--km-surface-subtle-solid);
+  --km-surface-hover: var(--km-surface-hover-solid);
+}
+
+/* Superficies mate con acabado "Cristal pulido" (brillo especular superior + profundidad) */
+.matte-surface {
+  border: 1px solid var(--km-border);
+  box-shadow: var(--km-pill-shadow);
+  transition:
+    background-color 350ms ease,
+    border-color 350ms ease,
+    box-shadow 260ms ease,
+    color 350ms ease;
+}
+
+.matte-card {
+  border: 1px solid var(--km-border);
+  box-shadow: var(--km-card-shadow);
+  transition:
+    background-color 350ms ease,
+    border-color 350ms ease,
+    box-shadow 260ms ease,
+    color 350ms ease;
+}
+
+/* Spotlight radial táctil muy sutil al mover el cursor sobre tarjetas orgánicas */
+.matte-card.km-spotlight::before,
+.matte-card.km-spotlight::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  border-radius: inherit;
+  opacity: var(--km-spot-opacity, 0);
+  transition: opacity 240ms ease;
+}
+
+.matte-card.km-spotlight::before {
+  inset: 0;
+  z-index: 1;
+  background: radial-gradient(
+    290px circle at var(--km-spot-x, 50%) var(--km-spot-y, 50%),
+    var(--km-spot-surface),
+    transparent 72%
+  );
+}
+
+.matte-card.km-spotlight::after {
+  inset: -1px;
+  padding: 1px;
+  z-index: 2;
+  background: radial-gradient(
+    230px circle at var(--km-spot-x, 50%) var(--km-spot-y, 50%),
+    var(--km-spot-border),
+    transparent 68%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+html[data-transparency="ambient"] .matte-card {
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.matte-surface-interactive:hover {
+  border-color: var(--km-border-hover);
+}
+
+.matte-card.matte-surface-interactive:hover {
+  box-shadow: var(--km-card-shadow-hover);
+}
+
+/* Capa de fondo "Cristal ambiental" (imagen activa desenfocada tras las tarjetas) */
+.km-ambient-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.km-ambient-backdrop-img {
+  position: absolute;
+  inset: -48px;
+  width: calc(100% + 96px);
+  height: calc(100% + 96px);
+  object-fit: cover;
+  filter: blur(60px) saturate(1.25);
+  transform: scale(1.08);
+  opacity: var(--km-ambient-img-opacity);
+  transition: opacity 400ms ease;
+}
+
+.km-ambient-backdrop-scrim {
+  position: absolute;
+  inset: 0;
+  background-color: var(--km-ambient-scrim);
+  transition: background-color 350ms ease;
+}
+
+.matte-input {
+  background-color: var(--km-input-bg);
+  color: var(--km-text-primary);
+  border: 1px solid var(--km-border);
+  transition:
+    background-color 350ms ease,
+    border-color 350ms ease,
+    color 350ms ease;
+}
+
+.matte-input::placeholder {
+  color: var(--km-input-placeholder);
+}
+
+.matte-input:hover {
+  border-color: var(--km-border-hover);
+}
+
+.matte-input:focus {
+  border-color: var(--km-text-muted);
+}
+
+/* Feedback táctil físico solo con transform / opacity / border-color */
+.matte-press {
+  transition:
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
+    background-color 240ms ease,
+    border-color 180ms ease,
+    color 160ms ease;
+}
+
+.matte-press:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.matte-press-sm {
+  transition:
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease,
+    background-color 240ms ease,
+    border-color 180ms ease,
+    color 160ms ease;
+}
+
+.matte-press-sm:not(:disabled):active {
+  transform: scale(0.95);
+}
+
+/* Entrada escalonada suave de tarjetas por pestaña (solo GPU-composited) */
+@keyframes kmCardStaggerIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.km-stagger {
+  animation: kmCardStaggerIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger-index, 0) * 35ms);
+  will-change: transform, opacity;
+}
+
+/* Pulso radial suave en punto en vivo de gráficas e indicadores Activo */
+@keyframes kmLivePulse {
+  0% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.62;
+  }
+  75% {
+    transform: translate(-50%, -50%) scale(2.9);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.9);
+    opacity: 0;
+  }
+}
+
+.km-live-pulse {
+  animation: kmLivePulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes kmStatusPulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.km-status-pulse {
+  animation: kmStatusPulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+/* Halo respiratorio muy sutil en el arco activo de ventiladores cuando suben RPM */
+@keyframes kmArcBreathe {
+  0%,
+  100% {
+    opacity: 0.16;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+.km-arc-breathe {
+  animation: kmArcBreathe 2.5s ease-in-out infinite;
+  will-change: opacity;
+}
+
+/* Animación de escaneo orbital / onda para el anillo de diagnóstico profundo */
+@keyframes kmScanRotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes kmScanWave {
+  0% {
+    transform: scale(0.84);
+    opacity: 0.48;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+
+.km-scan-arc {
+  animation: kmScanRotate 1.45s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  transform-origin: center;
+  will-change: transform;
+}
+
+.km-scan-wave {
+  animation: kmScanWave 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+/* Transiciones fluidas entre pestañas (direccionales horizontales 60fps solo transform/opacity) */
+@keyframes viewFadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes viewSlideFromRight {
+  from {
+    opacity: 0;
+    transform: translate3d(26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes viewSlideFromLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-view-in {
+  animation: viewFadeIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-view-from-right {
+  animation: viewSlideFromRight 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-view-from-left {
+  animation: viewSlideFromLeft 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Transición fluida (crossfade + micro-desplazamiento direccional) para fotos de Portada */
+@keyframes photoEnterFromRight {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0) scale(1.012);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes photoEnterFromLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0) scale(1.012);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes photoExitToLeft {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-12px, 0, 0) scale(0.992);
+  }
+}
+
+@keyframes photoExitToRight {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(12px, 0, 0) scale(0.992);
+  }
+}
+
+.animate-photo-enter-right {
+  animation: photoEnterFromRight 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-photo-enter-left {
+  animation: photoEnterFromLeft 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-photo-exit-left {
+  animation: photoExitToLeft 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-photo-exit-right {
+  animation: photoExitToRight 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Entrada suave de fondo ambiental al cambiar de foto */
+@keyframes ambientCrossfadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: var(--km-ambient-img-opacity);
+  }
+}
+
+.km-ambient-fade-in {
+  animation: ambientCrossfadeIn 420ms ease both;
+}
+
+/* Entrada suave de overlays */
+@keyframes overlayFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-overlay-in {
+  animation: overlayFadeIn 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Rotación continua de aspas de ventilador proporcional a las RPM */
+@keyframes fanSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.fan-spin {
+  animation-name: fanSpin;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  transform-origin: center;
+  will-change: transform;
+}
+
+/* Destello sutil sobre la barra fina del SplashScreen */
+@keyframes splashSheen {
+  from {
+    transform: translateX(-100%);
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.7;
+  }
+  to {
+    transform: translateX(220%);
+    opacity: 0.25;
+  }
+}
+
+.splash-sheen {
+  animation: splashSheen 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+input[type="range"].matte-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].matte-slider:disabled {
+  cursor: not-allowed;
+}
+
+input[type="range"].matte-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+input[type="range"].matte-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 14px;
+  width: 14px;
+  margin-top: -4px;
+  border-radius: 9999px;
+  background: var(--km-accent);
+  border: 2px solid var(--km-surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition:
+    transform 150ms ease,
+    background-color 350ms ease,
+    border-color 350ms ease;
+}
+
+input[type="range"].matte-slider:not(:disabled):hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+input[type="range"].matte-slider:not(:disabled):active::-webkit-slider-thumb {
+  transform: scale(1.02);
+}
+
+/* Scrollbar vertical fina (~6px) y discreta en los tres temas */
+.matte-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--km-scroll-thumb) transparent;
+}
+
+.matte-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.matte-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.matte-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--km-scroll-thumb);
+  border-radius: 9999px;
+  transition: background-color 200ms ease;
+}
+
+.matte-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: var(--km-scroll-thumb-hover);
+}
+
+.matte-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Desvanecimiento suave en el borde superior de vistas con scroll */
+.matte-scroll-fade {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    #000 16px,
+    #000 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    #000 16px,
+    #000 100%
+  );
+}
+
+/* Preferencia de usuario: Movimiento reducido desde Ajustes */
+html.reduce-motion .matte-card.km-spotlight::before,
+html.reduce-motion .matte-card.km-spotlight::after {
+  opacity: 0 !important;
+  display: none !important;
+}
+
+html.reduce-motion .animate-view-in,
+html.reduce-motion .animate-view-from-right,
+html.reduce-motion .animate-view-from-left,
+html.reduce-motion .animate-photo-enter-right,
+html.reduce-motion .animate-photo-enter-left,
+html.reduce-motion .animate-photo-exit-left,
+html.reduce-motion .animate-photo-exit-right,
+html.reduce-motion .km-ambient-fade-in,
+html.reduce-motion .animate-overlay-in,
+html.reduce-motion .fan-spin,
+html.reduce-motion .splash-sheen,
+html.reduce-motion .km-stagger,
+html.reduce-motion .km-arc-breathe,
+html.reduce-motion .km-scan-arc {
+  animation: none !important;
+  transform: none !important;
+}
+
+html.reduce-motion .km-live-pulse,
+html.reduce-motion .km-status-pulse,
+html.reduce-motion .km-scan-wave {
+  animation: none !important;
+  display: none !important;
+}
+
+html.reduce-motion .matte-press:not(:disabled):active,
+html.reduce-motion .matte-press-sm:not(:disabled):active {
+  transform: none !important;
+}
+
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .matte-card.km-spotlight::before,
+  .matte-card.km-spotlight::after {
+    opacity: 0 !important;
+    display: none !important;
+  }
+
+  .animate-view-in,
+  .animate-view-from-right,
+  .animate-view-from-left,
+  .animate-photo-enter-right,
+  .animate-photo-enter-left,
+  .animate-photo-exit-left,
+  .animate-photo-exit-right,
+  .km-ambient-fade-in,
+  .animate-overlay-in,
+  .fan-spin,
+  .splash-sheen,
+  .km-stagger,
+  .km-arc-breathe,
+  .km-scan-arc {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .km-live-pulse,
+  .km-status-pulse,
+  .km-scan-wave {
+    animation: none !important;
+    display: none !important;
+  }
+
+  .matte-press:not(:disabled):active,
+  .matte-press-sm:not(:disabled):active {
+    transform: none !important;
+  }
+
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}

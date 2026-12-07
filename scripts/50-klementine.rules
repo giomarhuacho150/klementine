@@ -1,0 +1,14 @@
+// Permite a usuarios locales activos de los grupos wheel (Arch/CachyOS/Fedora)
+// o sudo (Ubuntu/Debian/Linux Mint) ejecutar únicamente /usr/local/bin/klementine-helper
+// sin pedir contraseña en cada ajuste de energía, ventiladores o batería.
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.cachyos.klementine.helper" &&
+        subject.active === true &&
+        subject.local === true &&
+        (subject.isInGroup("wheel") || subject.isInGroup("sudo"))) {
+        var program = action.lookup("program");
+        if (!program || program === "/usr/local/bin/klementine-helper") {
+            return polkit.Result.YES;
+        }
+    }
+});

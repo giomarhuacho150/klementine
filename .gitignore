@@ -1,0 +1,16 @@
+# Dependencies
+node_modules
+.pnpm-store
+
+# Frontend build
+dist
+dist-ssr
+*.local
+
+# Rust / Tauri build
+src-tauri/target
+src-tauri/gen/schemas
+
+# Logs & OS
+*.log
+.DS_Store

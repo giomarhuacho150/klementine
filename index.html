@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es" data-theme="dark" data-transparency="solid" data-adaptive-intensity="vivid">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Klementine</title>
+    <script>
+      (function () {
+        try {
+          var raw = window.localStorage.getItem("klementine.settings.v1");
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (
+              parsed &&
+              (parsed.appearanceMode === "dark" ||
+                parsed.appearanceMode === "light" ||
+                parsed.appearanceMode === "adaptive")
+            ) {
+              document.documentElement.dataset.theme = parsed.appearanceMode;
+            }
+            if (parsed) {
+              if (
+                parsed.windowTransparency === "ambient" ||
+                parsed.windowTransparency === "solid"
+              ) {
+                document.documentElement.dataset.transparency =
+                  parsed.windowTransparency;
+              } else {
+                document.documentElement.dataset.transparency = "solid";
+              }
+              if (
+                parsed.adaptiveColorIntensity === "subtle" ||
+                parsed.adaptiveColorIntensity === "vivid"
+              ) {
+                document.documentElement.dataset.adaptiveIntensity =
+                  parsed.adaptiveColorIntensity;
+              }
+            }
+          }
+        } catch (_) {}
+      })();
+    </script>
+  </head>
+  <body style="margin: 0; overflow: hidden; background: #0e0e10;">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
