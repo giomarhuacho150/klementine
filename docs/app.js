@@ -1,416 +1,149 @@
-/**
- * URL oficial del repositorio de Klementine.
- * Cambia esta única constante para actualizar todos los enlaces y la API de GitHub Releases.
- */
-const GITHUB_REPO_URL = "https://github.com/klementine-app/klementine";
+const GITHUB_OWNER = "giomarhuacho150";
+const GITHUB_REPO = "klementine";
+const RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 
-(() => {
-  "use strict";
+const VIEWS = {
+  portada: {
+    index: "01 / 05",
+    src: "screenshots/portada.png",
+    alt: "Vista Portada de Klementine con galería local, CPU, GPU, ventiladores y batería",
+    caption:
+    "<strong>Portada:</strong> resumen instantáneo de CPU, GPU, RPM, presets rápidos, límite de batería al 80% y galería personal con extracción cromática.",
+  },
+  ventiladores: {
+    index: "02 / 05",
+    src: "screenshots/ventiladores.png",
+    alt: "Vista Ventiladores de Klementine con gráficas en vivo de RPM",
+    caption:
+    "<strong>Ventiladores:</strong> gráficas en vivo de RPM para CPU y GPU con control Auto, Brisa 50%, Turbo o ajuste manual.",
+  },
+  cpu: {
+    index: "03 / 05",
+    src: "screenshots/cpu.png",
+    alt: "Vista CPU de Klementine mostrando actividad por núcleo y consumo RAPL",
+    caption:
+    "<strong>CPU:</strong> actividad por núcleo de rendimiento y ahorro, frecuencias en vivo, consumo energético RAPL y límite de potencia.",
+  },
+  gpu: {
+    index: "04 / 05",
+    src: "screenshots/gpu.png",
+    alt: "Vista GPU de Klementine con detección híbrida y respeto a D3cold",
+    caption:
+    "<strong>GPU:</strong> detección de topologías híbridas iGPU + dGPU respetando el estado D3cold para no despertar la gráfica dedicada innecesariamente.",
+  },
+  diagnostico: {
+    index: "05 / 05",
+    src: "screenshots/diagnostico.png",
+    alt: "Vista Consejos y diagnóstico local de Klementine",
+    caption:
+    "<strong>Consejos y diagnóstico:</strong> auditoría 100% local en Rust sobre 5 áreas con puntuación 0–100 y acciones directas.",
+  },
+};
 
-  const REPO_URL = GITHUB_REPO_URL.replace(/\/+$/, "");
+/* 1. Selector de tema (Carbón / Ámbar / Claro) */
+const themeButtons = document.querySelectorAll("[data-theme-set]");
+const savedTheme = localStorage.getItem("klementine-web-theme");
 
-  const SCENES = {
-    cyan: {
-      label: "Escena Cian",
-      themeColor: "#0b0e11",
-      accent: "#5ce1e6",
-    },
-    violet: {
-      label: "Escena Violeta",
-      themeColor: "#0d0b12",
-      accent: "#c084fc",
-    },
-    amber: {
-      label: "Escena Ámbar",
-      themeColor: "#100e09",
-      accent: "#f6d55c",
-    },
-  };
+function applyTheme(theme) {
+  if (!["carbon", "amber", "light"].includes(theme)) return;
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("klementine-web-theme", theme);
+  themeButtons.forEach((btn) => {
+    const active = btn.dataset.themeSet === theme;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+}
 
-  function parseGitHubRepo(url) {
+if (savedTheme) applyTheme(savedTheme);
+themeButtons.forEach((btn) => {
+  btn.addEventListener("click", () => applyTheme(btn.dataset.themeSet));
+});
+
+/* 2. Selector interactivo de capturas */
+const viewButtons = document.querySelectorAll("[data-view]");
+const showcaseImg = document.getElementById("showcase-img");
+const showcaseCaption = document.getElementById("showcase-caption");
+const showcaseFile = document.getElementById("showcase-file");
+const viewCounter = document.getElementById("view-counter");
+
+viewButtons.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const key = btn.dataset.view;
+    const item = VIEWS[key];
+    if (!item || !showcaseImg) return;
+
+    viewButtons.forEach((b) => {
+      const active = b === btn;
+      b.classList.toggle("is-active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+
+    showcaseImg.classList.add("is-switching");
+    setTimeout(() => {
+      showcaseImg.src = item.src;
+      showcaseImg.alt = item.alt;
+      showcaseCaption.innerHTML = item.caption;
+      showcaseFile.textContent = item.src;
+      viewCounter.textContent = item.index;
+      showcaseImg.classList.remove("is-switching");
+    }, 110);
+  });
+});
+
+/* 3. Botones de copiar comandos */
+document.querySelectorAll("[data-copy]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const target = document.getElementById(btn.dataset.copy);
+    if (!target) return;
     try {
-      const parsed = new URL(url);
-      if (parsed.hostname !== "github.com") return null;
-      const parts = parsed.pathname.split("/").filter(Boolean);
-      if (parts.length < 2) return null;
-      return {
-        owner: parts[0],
-        repo: parts[1].replace(/\.git$/i, ""),
-      };
+      await navigator.clipboard.writeText(target.textContent.trim());
+      const prev = btn.textContent;
+      btn.textContent = "Copiado";
+      btn.classList.add("is-copied");
+      setTimeout(() => {
+        btn.textContent = prev;
+        btn.classList.remove("is-copied");
+      }, 1600);
     } catch {
-      return null;
+      btn.textContent = "Error";
     }
-  }
+  });
+});
 
-  function applyRepositoryLinks() {
-    const links = {
-      repo: REPO_URL,
-      releases: `${REPO_URL}/releases`,
-      issues: `${REPO_URL}/issues`,
-      changelog: `${REPO_URL}/blob/main/CHANGELOG.md`,
-    };
-
-    document.querySelectorAll("[data-repo-link]").forEach((anchor) => {
-      const key = anchor.getAttribute("data-repo-link");
-      if (key && links[key]) {
-        anchor.setAttribute("href", links[key]);
-      }
+/* 4. Sincronización automática con la última Release real de tu GitHub */
+async function syncLatestRelease() {
+  try {
+    const res = await fetch(RELEASES_API, {
+      headers: { Accept: "application/vnd.github+json" },
     });
+    if (!res.ok) return;
+    const data = await res.json();
+    const tag = data.tag_name;
+    const assets = Array.isArray(data.assets) ? data.assets : [];
 
-    const helperCode = document.getElementById("code-helper");
-    if (helperCode) {
-      helperCode.textContent =
-        `git clone ${REPO_URL}.git\n` +
-        "cd klementine\n" +
-        "sudo ./scripts/install-helper.sh";
-    }
-  }
-
-  function updateFavicon(accentHex) {
-    const link = document.querySelector('link[rel="icon"]');
-    if (!link) return;
-    const encoded = encodeURIComponent(accentHex);
-    link.setAttribute(
-      "href",
-      `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23111317'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='${encoded}' stroke-width='4.5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='${encoded}'/%3E%3C/svg%3E`,
-    );
-  }
-
-  function initAdaptiveThemeDemo() {
-    const buttons = Array.from(document.querySelectorAll("[data-scene-btn]"));
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    const sceneLabel = document.getElementById("mock-scene-label");
-
-    function setScene(sceneKey, persist) {
-      const key = Object.prototype.hasOwnProperty.call(SCENES, sceneKey) ? sceneKey : "cyan";
-      const meta = SCENES[key];
-
-      document.documentElement.dataset.scene = key;
-
-      buttons.forEach((btn) => {
-        const isActive = btn.getAttribute("data-scene-btn") === key;
-        btn.classList.toggle("is-active", isActive);
-        btn.setAttribute("aria-pressed", String(isActive));
-      });
-
-      if (metaTheme) {
-        metaTheme.setAttribute("content", meta.themeColor);
-      }
-
-      if (sceneLabel) {
-        sceneLabel.textContent = meta.label;
-      }
-
-      updateFavicon(meta.accent);
-
-      if (persist) {
-        try {
-          window.localStorage.setItem("klementine.web.scene", key);
-        } catch {
-          // Modo privado o almacenamiento bloqueado
-        }
-      }
-    }
-
-    let initialScene = "cyan";
-    try {
-      const saved = window.localStorage.getItem("klementine.web.scene");
-      if (saved && Object.prototype.hasOwnProperty.call(SCENES, saved)) {
-        initialScene = saved;
-      }
-    } catch {
-      // Sin acceso a localStorage
-    }
-
-    setScene(initialScene, false);
-
-    buttons.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const key = btn.getAttribute("data-scene-btn");
-        if (key) setScene(key, true);
-      });
-    });
-  }
-
-  async function initLatestRelease() {
-    const repoInfo = parseGitHubRepo(REPO_URL);
-    if (!repoInfo) return;
-
-    const appImageLink = document.getElementById("download-appimage");
-    const debLink = document.getElementById("download-deb");
-    const badgeText = document.getElementById("release-badge-text");
-    const versionSpans = document.querySelectorAll("[data-release-version]");
-    const releasesFallback = `${REPO_URL}/releases`;
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 6000);
-
-    try {
-      const apiUrl = `https://api.github.com/repos/${repoInfo.owner}/${repoInfo.repo}/releases/latest`;
-      const response = await fetch(apiUrl, {
-        headers: { Accept: "application/vnd.github+json" },
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        return;
-      }
-
-      const release = await response.json();
-      const tag = typeof release.tag_name === "string" ? release.tag_name.trim() : "";
-      const releasePage =
-        typeof release.html_url === "string" && release.html_url
-          ? release.html_url
-          : releasesFallback;
-      const assets = Array.isArray(release.assets) ? release.assets : [];
-
-      const appImageAsset = assets.find(
-        (asset) =>
-          typeof asset.name === "string" &&
-          /\.appimage$/i.test(asset.name) &&
-          typeof asset.browser_download_url === "string",
-      );
-
-      const debAsset = assets.find(
-        (asset) =>
-          typeof asset.name === "string" &&
-          /\.deb$/i.test(asset.name) &&
-          typeof asset.browser_download_url === "string",
-      );
-
-      if (appImageLink) {
-        appImageLink.setAttribute(
-          "href",
-          appImageAsset ? appImageAsset.browser_download_url : releasePage,
-        );
-      }
-
-      if (debLink) {
-        debLink.setAttribute(
-          "href",
-          debAsset ? debAsset.browser_download_url : releasePage,
-        );
-      }
-
-      if (tag) {
-        const displayVersion = tag.startsWith("v") ? tag : `v${tag}`;
-        if (badgeText) {
-          badgeText.textContent = `Última versión · ${displayVersion}`;
-        }
-        versionSpans.forEach((el) => {
-          el.textContent = displayVersion;
-        });
-      }
-    } catch {
-      // Fallback silencioso a la página de Releases si no hay publicación o no hay red
-    } finally {
-      window.clearTimeout(timer);
-    }
-  }
-
-  function initScreenshotFallbacks() {
-    const slots = document.querySelectorAll("[data-screenshot-slot]");
-
-    slots.forEach((slot) => {
-      const img = slot.querySelector("[data-screenshot-img]");
-      if (!img) return;
-
-      const showFallback = () => slot.classList.add("is-fallback");
-      const showImage = () => slot.classList.remove("is-fallback");
-
-      img.addEventListener("error", showFallback);
-      img.addEventListener("load", () => {
-        if (img.naturalWidth > 0) {
-          showImage();
-        } else {
-          showFallback();
-        }
-      });
-
-      if (img.complete) {
-        if (img.naturalWidth > 0) {
-          showImage();
-        } else {
-          showFallback();
-        }
-      }
-    });
-  }
-
-  function initGalleryTabs() {
-    const tabs = Array.from(document.querySelectorAll("[data-gallery-tab]"));
-    const panels = Array.from(document.querySelectorAll("[data-gallery-panel]"));
-
-    if (!tabs.length || !panels.length) return;
-
-    function activateTab(tabKey, focusTab) {
-      tabs.forEach((tab) => {
-        const isSelected = tab.getAttribute("data-gallery-tab") === tabKey;
-        tab.classList.toggle("is-active", isSelected);
-        tab.setAttribute("aria-selected", String(isSelected));
-        tab.setAttribute("tabindex", isSelected ? "0" : "-1");
-        if (isSelected && focusTab) {
-          tab.focus();
-        }
-      });
-
-      panels.forEach((panel) => {
-        const isActive = panel.getAttribute("data-gallery-panel") === tabKey;
-        panel.classList.toggle("is-active", isActive);
-        panel.hidden = !isActive;
+    if (tag) {
+      const versionLabel = document.getElementById("version-label");
+      if (versionLabel) versionLabel.textContent = tag;
+      document.querySelectorAll("[data-version-tag]").forEach((el) => {
+        el.textContent = tag;
       });
     }
 
-    tabs.forEach((tab, index) => {
-      tab.addEventListener("click", () => {
-        const key = tab.getAttribute("data-gallery-tab");
-        if (key) activateTab(key, false);
-      });
+    const appImage = assets.find((a) => a.name.endsWith(".AppImage"));
+    const deb = assets.find((a) => a.name.endsWith(".deb"));
+    const btnAppImage = document.getElementById("btn-appimage");
+    const btnDeb = document.getElementById("btn-deb");
 
-      tab.addEventListener("keydown", (event) => {
-        let nextIndex = -1;
-        if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
-        if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
-        if (event.key === "Home") nextIndex = 0;
-        if (event.key === "End") nextIndex = tabs.length - 1;
-
-        if (nextIndex !== -1) {
-          event.preventDefault();
-          const nextKey = tabs[nextIndex].getAttribute("data-gallery-tab");
-          if (nextKey) activateTab(nextKey, true);
-        }
-      });
-    });
-  }
-
-  function initCopyButtons() {
-    const buttons = document.querySelectorAll("[data-copy-target]");
-
-    async function copyText(text) {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-        return;
-      }
-      const textarea = document.createElement("textarea");
-      textarea.value = text;
-      textarea.setAttribute("readonly", "");
-      textarea.style.position = "fixed";
-      textarea.style.opacity = "0";
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand("copy");
-      document.body.removeChild(textarea);
+    if (appImage?.browser_download_url && btnAppImage) {
+      btnAppImage.href = appImage.browser_download_url;
     }
-
-    buttons.forEach((button) => {
-      let resetTimer = null;
-
-      button.addEventListener("click", async () => {
-        const targetId = button.getAttribute("data-copy-target");
-        const codeEl = targetId ? document.getElementById(targetId) : null;
-        if (!codeEl) return;
-
-        try {
-          await copyText(codeEl.textContent || "");
-          button.textContent = "Copiado";
-          button.classList.add("is-copied");
-          if (resetTimer) window.clearTimeout(resetTimer);
-          resetTimer = window.setTimeout(() => {
-            button.textContent = "Copiar";
-            button.classList.remove("is-copied");
-          }, 1800);
-        } catch {
-          button.textContent = "Error";
-          if (resetTimer) window.clearTimeout(resetTimer);
-          resetTimer = window.setTimeout(() => {
-            button.textContent = "Copiar";
-          }, 1800);
-        }
-      });
-    });
-  }
-
-  function initMobileMenu() {
-    const toggle = document.getElementById("nav-menu-toggle");
-    const drawer = document.getElementById("mobile-drawer");
-    if (!toggle || !drawer) return;
-
-    function setOpen(open) {
-      drawer.hidden = !open;
-      toggle.setAttribute("aria-expanded", String(open));
-      toggle.setAttribute(
-        "aria-label",
-        open ? "Cerrar menú de navegación" : "Abrir menú de navegación",
-      );
+    if (deb?.browser_download_url && btnDeb) {
+      btnDeb.href = deb.browser_download_url;
     }
-
-    toggle.addEventListener("click", () => {
-      setOpen(drawer.hidden);
-    });
-
-    drawer.querySelectorAll("a").forEach((link) => {
-      link.addEventListener("click", () => setOpen(false));
-    });
-
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && !drawer.hidden) {
-        setOpen(false);
-        toggle.focus();
-      }
-    });
-
-    window.addEventListener("resize", () => {
-      if (window.innerWidth > 720 && !drawer.hidden) {
-        setOpen(false);
-      }
-    });
+  } catch {
+    // Mantiene los enlaces directos a v1.1.0 como respaldo seguro
   }
+}
 
-  function initScrollReveal() {
-    const elements = document.querySelectorAll(".reveal");
-    if (!elements.length) return;
-
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion || typeof IntersectionObserver === "undefined") {
-      elements.forEach((el) => el.classList.add("is-visible"));
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("is-visible");
-            observer.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.08, rootMargin: "0px 0px -36px 0px" },
-    );
-
-    elements.forEach((el) => observer.observe(el));
-  }
-
-  function initCardSpotlight() {
-    if (!window.matchMedia("(pointer: fine)").matches) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-    document.querySelectorAll(".km-spotlight").forEach((card) => {
-      card.addEventListener("pointermove", (event) => {
-        const rect = card.getBoundingClientRect();
-        card.style.setProperty("--spot-x", `${event.clientX - rect.left}px`);
-        card.style.setProperty("--spot-y", `${event.clientY - rect.top}px`);
-      });
-    });
-  }
-
-  applyRepositoryLinks();
-  initAdaptiveThemeDemo();
-  initScreenshotFallbacks();
-  initGalleryTabs();
-  initCopyButtons();
-  initMobileMenu();
-  initScrollReveal();
-  initCardSpotlight();
-  initLatestRelease();
-})();
+syncLatestRelease();
