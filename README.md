@@ -22,42 +22,87 @@ Klementine es una aplicación de escritorio ligera construida con **Tauri v2 (Ru
 
 ---
 
-## Instalación rápida (usuarios)
+## Instalación en 1 minuto
 
-Descarga el instalador para tu sistema desde la [**web oficial**](https://giomarhuacho150.github.io/klementine/) o desde [**GitHub Releases**](https://github.com/giomarhuacho150/klementine/releases/latest).
+Entra en la [**web oficial**](https://giomarhuacho150.github.io/klementine/) o en [**GitHub Releases**](https://github.com/giomarhuacho150/klementine/releases/latest) y descarga **solo el archivo que corresponde a tu sistema** (no descargues `Source code (zip)` salvo que quieras programar):
 
-### AppImage (Arch, CachyOS, Fedora, openSUSE y cualquier distro Linux)
+| Tu sistema Linux | Archivo que debes descargar |
+| :--- | :--- |
+| **CachyOS, Arch, EndeavourOS, Fedora, openSUSE, SteamOS u otras distros** | `Klementine_*_amd64.AppImage` |
+| **Ubuntu, Debian, Linux Mint, Pop!_OS, Zorin OS** | `Klementine_*_amd64.deb` |
 
-1. Da permisos de ejecución al archivo descargado y ábrelo:
+---
+
+### Si descargaste `.AppImage` (Arch, CachyOS, Fedora, cualquier Linux)
+
+#### Opción A — Sin usar la terminal (la más fácil)
+1. Abre tu carpeta de **Descargas**.
+2. Haz **clic derecho** sobre el archivo `Klementine_...AppImage` → **Propiedades** → pestaña **Permisos**.
+3. Marca la casilla **Es ejecutable** (o *Permitir ejecutar el archivo como un programa*) y pulsa **Aceptar**.
+4. Haz **doble clic** sobre el archivo para abrir Klementine.
+
+#### Opción B — Desde la terminal
+1. Abre tu carpeta de **Descargas** y abre una terminal **dentro de esa carpeta** (en KDE/Dolphin pulsa `F4`; en casi cualquier otro escritorio haz clic derecho en un espacio vacío → *Abrir en terminal*).
+2. Copia y pega esto:
 
 ```bash
-chmod +x Klementine_*_amd64.AppImage
-./Klementine_*_amd64.AppImage
+chmod +x Klementine_*.AppImage
+./Klementine_*.AppImage
 ```
 
-> **Añadir al menú de aplicaciones:** Los archivos `.AppImage` son portables y no crean un acceso directo automáticamente. Si quieres que Klementine aparezca en tu lanzador con su icono, arrastra el archivo a **Gear Lever** (disponible en Flatpak / Discover) o muévelo a una carpeta fija y crea un archivo `.desktop` en `~/.local/share/applications/`.
+#### ¿Quieres que Klementine aparezca en tu menú de aplicaciones con su icono?
+Los archivos `.AppImage` son portables y no se añaden solos al menú de inicio. La forma más cómoda (sin comandos) es:
+1. Instala **Gear Lever** desde tu tienda de apps (**Discover** / **Software** / Flatpak).
+2. Abre Gear Lever, arrastra dentro tu archivo `Klementine_...AppImage` y pulsa **Añadir al menú de aplicaciones**.
 
-### Paquete `.deb` (Ubuntu, Debian, Linux Mint, Pop!_OS)
+> **Consejo:** si activas el arranque automático dentro de Klementine, no borres ni muevas el archivo `.AppImage` de su carpeta (Gear Lever lo guarda automáticamente en un sitio fijo para que no se rompa).
+
+---
+
+### Si descargaste `.deb` (Ubuntu, Debian, Linux Mint, Pop!_OS)
+
+1. Haz doble clic en `Klementine_...deb` para abrirlo con tu tienda de software y pulsa **Instalar**.
+2. O, si prefieres terminal, ábrela **dentro de tu carpeta de Descargas** y ejecuta:
 
 ```bash
-sudo apt install ./klementine_*_amd64.deb
+sudo apt install ./Klementine_*.deb
 ```
 
-### (Opcional) Activar control de ventiladores, CPU y límite de batería al 80%
+El paquete `.deb` añade Klementine automáticamente a tu menú de aplicaciones con su icono.
 
-Sin este paso, Klementine funciona en modo **solo lectura** (telemetría completa y diagnóstico). Para habilitar el control de hardware sin ejecutar la interfaz como `root`, instala el helper y las reglas de Polkit con este bloque (no requiere Rust ni Node):
+---
+
+### Paso opcional: activar control de ventiladores, CPU y límite de batería al 80%
+
+Por seguridad, al abrirla por primera vez Klementine arranca en modo **Solo lectura**: podrás ver todas las temperaturas, RPM, uso por núcleo, GPU y diagnóstico sin permisos de administrador.
+
+Si quieres que los botones de **perfiles de CPU**, **ventiladores** y **Batería 80%** modifiquen tu equipo de forma segura (sin ejecutar la interfaz como `root`), abre cualquier terminal y pega este bloque (te pedirá tu contraseña una sola vez):
 
 ```bash
+rm -rf /tmp/klementine-setup
 git clone --depth 1 [https://github.com/giomarhuacho150/klementine.git](https://github.com/giomarhuacho150/klementine.git) /tmp/klementine-setup
 sudo /tmp/klementine-setup/scripts/install-helper.sh
 rm -rf /tmp/klementine-setup
 ```
 
-Cierra y vuelve a abrir Klementine para que cambie de **Solo lectura** a **Control activo**.
+Cierra y vuelve a abrir Klementine. En **Ajustes → Actualizaciones → Información técnica del equipo** verás que ahora marca **Control activo**.
 
-Para desinstalar el helper en cualquier momento:
+> **Nota sobre ventiladores y batería al 80%:** el control de perfiles de CPU funciona en la mayoría de equipos Intel/AMD; el control manual de ventiladores y el límite del 80% requieren además tener instalado el driver de kernel [`linuwu_sense`](https://github.com/0x7375646F/Linuwu-Sense) en portátiles Acer Nitro / Predator.
+
+---
+
+### Problemas frecuentes
+
+- **La terminal dice `No hay coincidencias` o `No such file or directory`:** abriste la terminal en tu carpeta personal en lugar de dentro de **Descargas**. Entra primero con `cd ~/Descargas` (o `cd ~/Downloads` si tu sistema está en inglés) y vuelve a pegar el comando.
+- **No veo Klementine en mi menú de aplicaciones:** si usaste el `.AppImage`, usa **Gear Lever** como se explica arriba para añadirlo al menú con su icono.
+- **El `.AppImage` no abre al hacer doble clic en Ubuntu/Debian:** en sistemas basados en Debian es mejor descargar el paquete `.deb`. Si aun así quieres usar el `.AppImage`, ejecútalo con `./Klementine_*.AppImage --appimage-extract-and-run`.
+- **Cómo desinstalar Klementine:**
+  - Si usaste `.AppImage`: borra el archivo (o quítalo desde Gear Lever).
+  - Si usaste `.deb`: ejecuta `sudo apt remove klementine`.
+  - Si instalaste el helper opcional y quieres quitarlo también:
 
 ```bash
+rm -rf /tmp/klementine-setup
 git clone --depth 1 [https://github.com/giomarhuacho150/klementine.git](https://github.com/giomarhuacho150/klementine.git) /tmp/klementine-setup
 sudo /tmp/klementine-setup/scripts/uninstall-helper.sh
 rm -rf /tmp/klementine-setup
