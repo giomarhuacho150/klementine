@@ -5,7 +5,17 @@
 Klementine es una aplicación de escritorio ligera construida con **Tauri v2 (Rust)** y **React + TypeScript** diseñada con una estética mate limpia, compatible con Wayland y X11, y enfocada en ofrecer telemetría real del sistema y control térmico seguro sin ejecutar nunca la interfaz gráfica como `root`.
 
 ---
+![Portada de Klementine](docs/screenshots/portada.png)
 
+## Capturas
+
+| Ventiladores | CPU |
+| :---: | :---: |
+| ![Ventiladores](docs/screenshots/ventiladores.png) | ![CPU](docs/screenshots/cpu.png) |
+
+| GPU | Consejos y diagnóstico |
+| :---: | :---: |
+| ![GPU](docs/screenshots/gpu.png) | ![Diagnóstico](docs/screenshots/diagnostico.png) |
 ## Capacidades principales
 
 - **Portada unificada**:
