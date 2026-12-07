@@ -1,55 +1,41 @@
 <!doctype html>
-<html lang="es" data-scene="cyan">
+<html lang="es" data-theme="carbon">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Klementine — Tu portátil Linux, bajo control y a tu estilo</title>
+    <title>Klementine — Control de hardware minimalista para Linux</title>
     <meta
       name="description"
-      content="Centro de control y monitor de hardware minimalista para Linux hecho en Rust y Tauri. Controla ventiladores, perfiles de CPU, salud de batería y diagnóstico 100% local."
+      content="Centro de control nativo en Rust y Tauri v2 para portátiles Linux. Ventiladores, perfiles de CPU, telemetría GPU, límite de batería al 80% y diagnóstico local."
     />
-    <meta name="theme-color" content="#0b0f12" />
-    <meta property="og:title" content="Klementine — Centro de control minimalista para Linux" />
-    <meta
-      property="og:description"
-      content="Controla ventiladores, CPU y salud de batería en Rust sin tocar la terminal. Tema adaptativo, diagnóstico local y cero telemetría."
-    />
-    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#080808" />
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23111317'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%235ce1e6' stroke-width='4.5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%235ce1e6'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%230b0b0b'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23f4f4f5' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23f4f4f5'/%3E%3C/svg%3E"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <div class="ambient-backdrop" aria-hidden="true">
-      <div class="ambient-orb ambient-orb-primary"></div>
-      <div class="ambient-orb ambient-orb-secondary"></div>
-    </div>
+    <!-- Barra superior flotante igual a la TopBar de Klementine -->
+    <header class="topbar-wrap">
+      <nav class="topbar" aria-label="Navegación principal">
+        <a href="#inicio" class="topbar-brand">Klementine</a>
 
-    <!-- 1. Barra superior flotante tipo cápsula -->
-    <header class="nav-wrapper">
-      <nav class="nav-capsule" aria-label="Navegación principal">
-        <a href="#inicio" class="nav-brand" aria-label="Klementine inicio">
-          <span class="brand-dot" aria-hidden="true"></span>
-          <span class="brand-name">Klementine</span>
-        </a>
-
-        <div class="nav-links" id="nav-links">
-          <a href="#funciones" class="nav-link">Funciones</a>
-          <a href="#capturas" class="nav-link">Capturas</a>
-          <a href="#instalar" class="nav-link">Instalar</a>
+        <div class="topbar-pill" role="navigation">
+          <a href="#inicio" class="pill-link is-active">Portada</a>
+          <a href="#vistas" class="pill-link">Vistas</a>
+          <a href="#funciones" class="pill-link">Funciones</a>
+          <a href="#instalar" class="pill-link">Instalar</a>
           <a
-            href="#"
-            class="nav-link"
-            data-repo-link="repo"
+            href="https://github.com/giomarhuacho150/klementine"
+            class="pill-link"
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -57,789 +43,272 @@
           </a>
         </div>
 
-        <div class="nav-actions">
-          <a href="#descargar" class="btn-nav-primary">Descargar</a>
-          <button
-            type="button"
-            class="nav-menu-toggle"
-            id="nav-menu-toggle"
-            aria-label="Abrir menú de navegación"
-            aria-expanded="false"
-            aria-controls="mobile-drawer"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-              <line x1="4" y1="7" x2="20" y2="7" />
-              <line x1="4" y1="12" x2="20" y2="12" />
-              <line x1="4" y1="17" x2="20" y2="17" />
-            </svg>
-          </button>
+        <div class="topbar-right">
+          <div class="theme-switcher" role="group" aria-label="Apariencia">
+            <button type="button" class="theme-btn is-active" data-theme-set="carbon" title="Carbón mate" aria-pressed="true">Carbón</button>
+            <button type="button" class="theme-btn" data-theme-set="amber" title="Ámbar cálido" aria-pressed="false">Ámbar</button>
+            <button type="button" class="theme-btn" data-theme-set="light" title="Claro mate" aria-pressed="false">Claro</button>
+          </div>
+          <a href="#instalar" class="btn-mini">Descargar</a>
         </div>
       </nav>
-
-      <div class="mobile-drawer" id="mobile-drawer" hidden>
-        <a href="#funciones" class="mobile-link">Funciones</a>
-        <a href="#capturas" class="mobile-link">Capturas</a>
-        <a href="#instalar" class="mobile-link">Instalar</a>
-        <a
-          href="#"
-          class="mobile-link"
-          data-repo-link="repo"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          GitHub
-        </a>
-        <a href="#descargar" class="mobile-link mobile-link-accent">Descargar última versión</a>
-      </div>
     </header>
 
     <main id="inicio">
-      <!-- 2. Hero protagonista -->
-      <section class="hero section-container">
-        <div class="hero-header reveal">
-          <div class="hero-meta-row">
-            <span class="version-pill" id="release-badge">
-              <span class="version-dot" aria-hidden="true"></span>
-              <span id="release-badge-text">Linux · Rust + Tauri</span>
-            </span>
-
-            <!-- Selector interactivo de tema adaptativo -->
-            <div class="theme-demo-bar" role="group" aria-label="Demo interactiva de tema adaptativo">
-              <span class="theme-demo-label">Tema adaptativo</span>
-              <div class="theme-pills">
-                <button
-                  type="button"
-                  class="theme-pill is-active"
-                  data-scene-btn="cyan"
-                  aria-pressed="true"
-                >
-                  <span class="swatch swatch-cyan" aria-hidden="true"></span>
-                  Cian
-                </button>
-                <button
-                  type="button"
-                  class="theme-pill"
-                  data-scene-btn="violet"
-                  aria-pressed="false"
-                >
-                  <span class="swatch swatch-violet" aria-hidden="true"></span>
-                  Violeta
-                </button>
-                <button
-                  type="button"
-                  class="theme-pill"
-                  data-scene-btn="amber"
-                  aria-pressed="false"
-                >
-                  <span class="swatch swatch-amber" aria-hidden="true"></span>
-                  Ámbar
-                </button>
-              </div>
-            </div>
+      <!-- Hero limpio al estilo de la Portada -->
+      <section class="hero container">
+        <div class="hero-copy">
+          <div class="hero-meta mono">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span id="version-label">v1.1.0</span>
+            <span class="sep">·</span>
+            <span>Linux · Rust + Tauri v2</span>
+            <span class="sep">·</span>
+            <span>Wayland &amp; X11</span>
           </div>
 
-          <h1 class="hero-title">
-            Tu portátil Linux,<br />
-            <span class="hero-title-accent">bajo control y a tu estilo.</span>
-          </h1>
-
-          <p class="hero-subtitle">
-            Controla ventiladores, perfiles de CPU y salud de batería en una interfaz nativa escrita en Rust, sin tocar la terminal ni ejecutar ventanas como <code>root</code>.
+          <h1 class="hero-title">Klementine</h1>
+          <p class="hero-lead">
+            Centro de control de hardware minimalista para tu portátil Linux.
+            Ventiladores, perfiles de CPU, salud de batería y diagnóstico 100% local,
+            sin ruido visual ni ventanas ejecutándose como <code>root</code>.
           </p>
 
-          <div class="hero-cta-group" id="descargar">
+          <div class="hero-actions">
             <a
-              href="#"
+              id="btn-appimage"
               class="btn btn-primary"
-              id="download-appimage"
-              data-repo-link="releases"
+              href="https://github.com/giomarhuacho150/klementine/releases/download/v1.1.0/Klementine_1.1.0_amd64.AppImage"
             >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
               <span>Descargar .AppImage</span>
-              <span class="btn-version mono" data-release-version></span>
+              <span class="btn-tag mono" data-version-tag>v1.1.0</span>
             </a>
 
             <a
-              href="#"
-              class="btn btn-secondary"
-              id="download-deb"
-              data-repo-link="releases"
+              id="btn-deb"
+              class="btn btn-surface"
+              href="https://github.com/giomarhuacho150/klementine/releases/download/v1.1.0/Klementine_1.1.0_amd64.deb"
             >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-                <line x1="12" y1="22.08" x2="12" y2="12" />
-              </svg>
               <span>Descargar .deb</span>
-              <span class="btn-version mono" data-release-version></span>
+              <span class="btn-tag mono" data-version-tag>v1.1.0</span>
+            </a>
+
+            <a
+              class="btn btn-ghost"
+              href="https://github.com/giomarhuacho150/klementine/releases"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Todas las releases ↗
             </a>
           </div>
-
-          <p class="hero-release-note" id="release-note">
-            Compatible con Wayland y X11 · Software libre MIT ·
-            <a href="#" data-repo-link="releases" target="_blank" rel="noopener noreferrer">
-              Ver todas las versiones
-            </a>
-          </p>
         </div>
 
-        <!-- Mockup / Captura principal (docs/screenshots/portada.png con fallback CSS) -->
-        <div class="hero-stage reveal">
-          <div class="app-window-frame">
-            <div class="screenshot-slot" data-screenshot-slot>
-              <img
-                src="screenshots/portada.png"
-                alt="Captura de la pantalla Portada de Klementine mostrando galería adaptativa y control rápido de CPU, GPU, ventiladores y batería"
-                class="screenshot-img"
-                loading="eager"
-                decoding="async"
-                data-screenshot-img
-              />
+        <!-- Ventana interactiva que replica la navegación interna de la app -->
+        <div class="showcase" id="vistas">
+          <div class="showcase-bar">
+            <span class="showcase-hint mono" id="view-counter">01 / 05</span>
 
-              <!-- Fallback elegante en CSS fiel a la UI real de Klementine -->
-              <div class="mockup-fallback mockup-portada" data-screenshot-fallback aria-hidden="true">
-                <div class="mock-topbar">
-                  <span class="mock-circle-icon"></span>
-                  <div class="mock-nav-pill">
-                    <span class="mock-tab is-active">Portada</span>
-                    <span class="mock-tab">Ventiladores</span>
-                    <span class="mock-tab">CPU</span>
-                    <span class="mock-tab">GPU</span>
-                    <span class="mock-tab">Consejos</span>
-                    <span class="mock-tab">Ajustes</span>
-                  </div>
-                  <div class="mock-win-dots">
-                    <span></span><span></span><span></span>
-                  </div>
-                </div>
-
-                <div class="mock-portada-body">
-                  <div class="mock-portada-left">
-                    <div class="mock-app-title">Klementine</div>
-                    <div class="mock-app-sub">Galería · Adaptativo en vivo</div>
-                    <div class="mock-photo-card">
-                      <div class="mock-photo-art"></div>
-                      <div class="mock-photo-caption">
-                        <span class="mock-photo-chip" id="mock-scene-label">Escena Cian</span>
-                        <span class="mock-photo-hint">Extracción cromática local</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div class="mock-portada-right">
-                    <div class="mock-laptop-name">Portátil Linux</div>
-
-                    <div class="mock-metric-card">
-                      <div class="mock-metric-row">
-                        <span>CPU <span class="mono">(13%)</span></span>
-                        <span class="mono"><em class="mock-status">Normal</em> · 61°C</span>
-                      </div>
-                      <div class="mock-bar"><span style="width: 24%"></span></div>
-                    </div>
-
-                    <div class="mock-metric-card">
-                      <div class="mock-metric-row">
-                        <span>GPU <span class="mono">(D3cold)</span></span>
-                        <span class="mono"><em class="mock-status">Fresca</em> · 48°C</span>
-                      </div>
-                      <div class="mock-bar"><span style="width: 12%"></span></div>
-                    </div>
-
-                    <div class="mock-segmented">
-                      <span>Silencio</span>
-                      <span class="is-active">Equilibrado</span>
-                      <span>Turbo</span>
-                    </div>
-
-                    <div class="mock-rpm-grid">
-                      <div class="mock-mini-pill mono">✦ 2320 RPM</div>
-                      <div class="mock-mini-pill mono">✦ 2510 RPM</div>
-                    </div>
-
-                    <div class="mock-toggle-grid">
-                      <div class="mock-toggle-pill">
-                        <span>Batería 80%</span>
-                        <span class="mock-switch is-on"><i></i></span>
-                      </div>
-                      <div class="mock-toggle-pill">
-                        <span>Max Fan</span>
-                        <span class="mock-switch"><i></i></span>
-                      </div>
-                    </div>
-
-                    <div class="mock-stats-row">
-                      <div class="mock-stat-tile">
-                        <small>Memoria</small>
-                        <strong class="mono">10.4 GB</strong>
-                        <div class="mock-bar"><span style="width: 34%"></span></div>
-                      </div>
-                      <div class="mock-stat-tile">
-                        <small>Disco</small>
-                        <strong class="mono">62%</strong>
-                        <div class="mock-bar"><span style="width: 62%"></span></div>
-                      </div>
-                      <div class="mock-stat-tile">
-                        <small>Batería</small>
-                        <strong class="mono">80%</strong>
-                        <div class="mock-bar"><span style="width: 80%"></span></div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
+            <div class="segmented" role="tablist" aria-label="Pantallas de Klementine">
+              <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-view="portada">Portada</button>
+              <button type="button" class="seg-btn" role="tab" aria-selected="false" data-view="ventiladores">Ventiladores</button>
+              <button type="button" class="seg-btn" role="tab" aria-selected="false" data-view="cpu">CPU</button>
+              <button type="button" class="seg-btn" role="tab" aria-selected="false" data-view="gpu">GPU</button>
+              <button type="button" class="seg-btn" role="tab" aria-selected="false" data-view="diagnostico">Consejos</button>
             </div>
+
+            <div class="window-controls" aria-hidden="true">
+              <span></span>
+              <span></span>
+            </div>
+          </div>
+
+          <div class="showcase-screen">
+            <img
+              id="showcase-img"
+              src="screenshots/portada.png"
+              alt="Pantalla Portada de Klementine mostrando métricas de CPU, GPU, ventiladores y galería adaptativa"
+              loading="eager"
+              decoding="async"
+            />
+          </div>
+
+          <div class="showcase-footer">
+            <p id="showcase-caption">
+              <strong>Portada:</strong> resumen instantáneo de CPU, GPU, RPM, presets rápidos, límite de batería al 80% y galería personal con extracción cromática.
+            </p>
+            <span class="mono muted" id="showcase-file">screenshots/portada.png</span>
           </div>
         </div>
       </section>
 
-      <!-- 3. Grid Bento de funciones clave -->
-      <section class="section-container section-block" id="funciones">
-        <div class="section-heading reveal">
-          <span class="eyebrow">Diseñada para el día a día</span>
-          <h2>Todo lo esencial de tu equipo, sin ruido visual.</h2>
-          <p>
-            Cada tarjeta prioriza lectura inmediata, seguridad real y consumo mínimo para que te olvides de scripts sueltos.
-          </p>
-        </div>
+      <!-- Capacidades en tarjetas mate limpias (mismo lenguaje que la app) -->
+      <section class="section container" id="funciones">
+        <header class="section-head">
+          <span class="eyebrow mono">Arquitectura y control</span>
+          <h2>Información clara cuando la necesitas. Calma el resto del tiempo.</h2>
+        </header>
 
-        <div class="bento-grid">
-          <!-- Tarjeta 1: Control térmico y ventiladores -->
-          <article class="bento-card bento-span-7 km-spotlight reveal">
-            <div class="bento-card-top">
-              <div class="bento-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M10.827 16.379a6.082 6.082 0 0 1-8.618-7.002l5.412 1.45a6.082 6.082 0 0 1 7.002-8.618l-1.45 5.412a6.082 6.082 0 0 1 8.618 7.002l-5.412-1.45a6.082 6.082 0 0 1-7.002 8.618l1.45-5.412Z" />
-                  <circle cx="12" cy="12" r="2" />
-                </svg>
-              </div>
-              <span class="bento-tag mono">hwmon · en vivo</span>
+        <div class="grid-features">
+          <article class="card span-7">
+            <div class="card-top">
+              <h3>Ventiladores y perfiles térmicos</h3>
+              <span class="pill-meta mono">hwmon · en vivo</span>
             </div>
-            <h3>Control térmico y ventiladores en tiempo real</h3>
             <p>
-              Lectura directa de RPM y temperaturas con historial continuo. Alterna entre <strong>Auto</strong>, <strong>Brisa 50%</strong>, <strong>Turbo</strong> o control manual independiente para CPU y GPU.
+              Lectura continua de RPM con historial en vivo. Alterna entre <strong>Auto</strong>,
+              <strong>Brisa 50%</strong>, <strong>Turbo</strong> o control manual enlazado/independiente para CPU y GPU.
             </p>
-            <div class="bento-visual visual-fans" aria-hidden="true">
-              <div class="visual-gauge-item">
-                <span class="visual-label">CPU Fan</span>
-                <strong class="mono">2 380 <small>RPM</small></strong>
-                <div class="visual-track"><span style="width: 46%"></span></div>
+            <div class="widget-strip">
+              <div class="mini-metric">
+                <span>CPU Fan</span>
+                <strong class="mono">2326 RPM</strong>
+                <div class="bar"><i style="width: 44%"></i></div>
               </div>
-              <div class="visual-gauge-item">
-                <span class="visual-label">GPU Fan</span>
-                <strong class="mono">2 560 <small>RPM</small></strong>
-                <div class="visual-track"><span style="width: 52%"></span></div>
-              </div>
-              <div class="visual-pill-row">
-                <span class="mini-chip is-accent">Auto</span>
-                <span class="mini-chip">Brisa 50%</span>
-                <span class="mini-chip">Turbo</span>
-                <span class="mini-chip">Manual</span>
+              <div class="mini-metric">
+                <span>GPU Fan</span>
+                <strong class="mono">2521 RPM</strong>
+                <div class="bar"><i style="width: 50%"></i></div>
               </div>
             </div>
           </article>
 
-          <!-- Tarjeta 2: Perfiles de CPU y salud de batería -->
-          <article class="bento-card bento-span-5 km-spotlight reveal">
-            <div class="bento-card-top">
-              <div class="bento-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="2" y="7" width="16" height="10" rx="2.5" />
-                  <line x1="22" y1="11" x2="22" y2="13" />
-                  <line x1="6" y1="11" x2="6" y2="13" />
-                  <line x1="10" y1="11" x2="10" y2="13" />
-                  <line x1="14" y1="11" x2="14" y2="13" />
-                </svg>
-              </div>
-              <span class="bento-tag mono">cpufreq · 80%</span>
+          <article class="card span-5">
+            <div class="card-top">
+              <h3>CPU por núcleo y batería</h3>
+              <span class="pill-meta mono">cpufreq · 80%</span>
             </div>
-            <h3>Perfiles de CPU y salud de batería</h3>
             <p>
-              Cambia entre <strong>Eco</strong>, <strong>Gaming 90%</strong>, <strong>Turbo 100%</strong> o límite manual y activa el tope de carga al <strong>80%</strong> para alargar años la vida de tu batería.
+              Monitoreo por hilo de rendimiento y eficiencia, consumo RAPL y modos
+              <strong>Eco</strong>, <strong>Gaming 90%</strong> o <strong>Turbo 100%</strong>, junto al límite saludable de carga al 80%.
             </p>
-            <div class="bento-visual visual-battery" aria-hidden="true">
-              <div class="battery-row">
-                <span>Límite saludable</span>
-                <strong class="mono accent-text">80% activo</strong>
+            <div class="widget-pills">
+              <div class="fake-toggle">
+                <span>Batería 80%</span>
+                <span class="switch is-on"><i></i></span>
               </div>
-              <div class="visual-track visual-track-lg"><span style="width: 80%"></span></div>
-              <div class="battery-foot">
-                <span class="mono">Eco</span>
-                <span class="mono accent-text">Gaming 90%</span>
-                <span class="mono">Turbo</span>
+              <div class="fake-toggle">
+                <span>Gaming 90%</span>
+                <span class="switch is-on"><i></i></span>
               </div>
             </div>
           </article>
 
-          <!-- Tarjeta 3: Diagnóstico profundo 100% local -->
-          <article class="bento-card bento-span-5 km-spotlight reveal">
-            <div class="bento-card-top">
-              <div class="bento-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                  <polyline points="9 12 11 14 15 10" />
-                </svg>
-              </div>
-              <span class="bento-tag mono">100% local</span>
+          <article class="card span-5">
+            <div class="card-top">
+              <h3>GPU híbrida sin despertarla</h3>
+              <span class="pill-meta mono">D3cold safe</span>
             </div>
-            <h3>Diagnóstico profundo sin nube ni rastreadores</h3>
             <p>
-              Motor de reglas escrito en Rust que audita térmica, ventilación, batería, memoria y estado D3cold de la GPU con puntuación <code>0–100</code>. Cero IA en la nube, cero telemetría.
+              Comprueba el estado <code>runtime_status</code> por bus PCI antes de consultar
+              <code>nvidia-smi</code>, manteniendo tu GPU dedicada dormida cuando estás en batería.
             </p>
-            <div class="bento-visual visual-score" aria-hidden="true">
-              <div class="score-ring">
-                <strong class="mono">94</strong>
-                <span>/ 100</span>
-              </div>
-              <div class="score-lines">
-                <div><span>Térmica</span><strong class="mono">100</strong></div>
-                <div><span>Batería</span><strong class="mono">100</strong></div>
-                <div><span>GPU D3cold</span><strong class="mono">Óptimo</strong></div>
-              </div>
+            <div class="widget-row mono">
+              <span>Estado PCI</span>
+              <strong>D3cold · 0% · 48°C</strong>
             </div>
           </article>
 
-          <!-- Tarjeta 4: Tema adaptativo + Mini-Píldora y Bandeja -->
-          <article class="bento-card bento-span-7 km-spotlight reveal">
-            <div class="bento-card-top">
-              <div class="bento-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="13.5" cy="6.5" r="1.5" />
-                  <circle cx="17.5" cy="10.5" r="1.5" />
-                  <circle cx="8.5" cy="7.5" r="1.5" />
-                  <circle cx="6.5" cy="12.5" r="1.5" />
-                  <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
-                </svg>
-              </div>
-              <span class="bento-tag mono">Adaptativo · HUD</span>
+          <article class="card span-7">
+            <div class="card-top">
+              <h3>Mini-Píldora HUD, Bandeja y Diagnóstico</h3>
+              <span class="pill-meta mono">100% local</span>
             </div>
-            <h3>Tema adaptativo según tus fotos, Mini-Píldora y Bandeja</h3>
             <p>
-              Elige cualquier carpeta local de imágenes y Klementine extrae una paleta mate armoniosa para toda la ventana. Minimizándola, queda disponible en la bandeja del sistema o como <strong>Mini-Píldora</strong> flotante.
+              Minimiza Klementine a una cápsula flotante compacta o a la bandeja del sistema con arranque automático.
+              Incluye motor de diagnóstico local (0–100) escrito en Rust, cero nube y cero rastreadores.
             </p>
-            <div class="bento-visual visual-hud" aria-hidden="true">
-              <div class="mini-pill-hud">
-                <span class="hud-dot"></span>
-                <span class="mono">CPU 61°C</span>
-                <span class="hud-sep">·</span>
-                <span class="mono">GPU 48°C</span>
-                <span class="hud-sep">·</span>
-                <span class="mono">2380 RPM</span>
-              </div>
-              <div class="palette-dots-preview">
-                <span class="swatch swatch-cyan"></span>
-                <span class="swatch swatch-violet"></span>
-                <span class="swatch swatch-amber"></span>
-                <span class="palette-note">Prueba el selector arriba</span>
-              </div>
+            <div class="hud-preview mono">
+              <span class="live-dot"></span>
+              <span>CPU 58°C 9%</span>
+              <span class="sep">·</span>
+              <span>GPU 53°C 0%</span>
+              <span class="sep">·</span>
+              <span>2507 RPM</span>
+              <span class="hud-badge">Gaming</span>
             </div>
           </article>
 
-          <!-- Tarjeta 5: Ultraligera en Rust + Tauri (ancho completo) -->
-          <article class="bento-card bento-span-12 bento-wide km-spotlight reveal">
-            <div class="bento-wide-copy">
-              <div class="bento-card-top">
-                <div class="bento-icon" aria-hidden="true">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-                  </svg>
-                </div>
-                <span class="bento-tag mono">Rust · Tauri v2 · Polkit</span>
-              </div>
-              <h3>Ultraligera en Rust + Tauri</h3>
+          <article class="card span-12 card-flat">
+            <div class="flat-copy">
+              <h3>Nativa en Rust + Tauri v2, sin interfaz como root</h3>
               <p>
-                Sin motores Chromium embebidos. Arranca al instante, consume una fracción de memoria frente a aplicaciones Electron y separa privilegios mediante un pequeño helper autorizado por Polkit.
+                Consume una fracción de memoria frente a Electron y separa privilegios mediante un helper mínimo autorizado por Polkit solo cuando aplicas cambios de hardware.
               </p>
             </div>
-            <div class="bento-wide-stats" aria-hidden="true">
-              <div class="metric-pill-box">
-                <span class="metric-pill-k">Arquitectura</span>
-                <strong class="mono">Tauri v2 + Rust</strong>
-              </div>
-              <div class="metric-pill-box">
-                <span class="metric-pill-k">Seguridad</span>
-                <strong class="mono">Cero UI root</strong>
-              </div>
-              <div class="metric-pill-box">
-                <span class="metric-pill-k">Privacidad</span>
-                <strong class="mono">0 rastreadores</strong>
-              </div>
+            <div class="flat-stats mono">
+              <div><small>Backend</small><strong>Rust + Tauri v2</strong></div>
+              <div><small>Privacidad</small><strong>0 telemetría</strong></div>
+              <div><small>Licencia</small><strong>MIT Open Source</strong></div>
             </div>
           </article>
         </div>
       </section>
 
-      <!-- 4. Galería interactiva de capturas -->
-      <section class="section-container section-block" id="capturas">
-        <div class="section-heading reveal">
-          <span class="eyebrow">Recorrido visual</span>
-          <h2>Explora cada vista de Klementine.</h2>
-          <p>
-            Cuatro espacios diseñados con la misma calma visual: información densa cuando la necesitas, cero desorden cuando solo quieres echar un vistazo.
-          </p>
-        </div>
-
-        <div class="gallery-shell reveal">
-          <div class="gallery-tabs" role="tablist" aria-label="Vistas de Klementine">
-            <button
-              type="button"
-              class="gallery-tab is-active"
-              role="tab"
-              id="tab-portada"
-              aria-selected="true"
-              aria-controls="panel-portada"
-              data-gallery-tab="portada"
-            >
-              Portada
-            </button>
-            <button
-              type="button"
-              class="gallery-tab"
-              role="tab"
-              id="tab-ventiladores"
-              aria-selected="false"
-              aria-controls="panel-ventiladores"
-              data-gallery-tab="ventiladores"
-            >
-              Ventiladores
-            </button>
-            <button
-              type="button"
-              class="gallery-tab"
-              role="tab"
-              id="tab-cpu"
-              aria-selected="false"
-              aria-controls="panel-cpu"
-              data-gallery-tab="cpu"
-            >
-              CPU
-            </button>
-            <button
-              type="button"
-              class="gallery-tab"
-              role="tab"
-              id="tab-diagnostico"
-              aria-selected="false"
-              aria-controls="panel-diagnostico"
-              data-gallery-tab="diagnostico"
-            >
-              Diagnóstico
-            </button>
-          </div>
-
-          <div class="gallery-stage">
-            <!-- Panel 1: Portada -->
-            <div
-              class="gallery-panel is-active"
-              role="tabpanel"
-              id="panel-portada"
-              aria-labelledby="tab-portada"
-              data-gallery-panel="portada"
-            >
-              <div class="app-window-frame">
-                <div class="screenshot-slot" data-screenshot-slot>
-                  <img
-                    src="screenshots/portada.png"
-                    alt="Vista Portada de Klementine"
-                    class="screenshot-img"
-                    loading="lazy"
-                    decoding="async"
-                    data-screenshot-img
-                  />
-                  <div class="mockup-fallback mockup-gallery-simple" data-screenshot-fallback aria-hidden="true">
-                    <div class="mock-gallery-header">
-                      <span>Portada · Resumen unificado</span>
-                      <span class="mono">docs/screenshots/portada.png</span>
-                    </div>
-                    <div class="mock-gallery-portada-grid">
-                      <div class="mock-gallery-photo">
-                        <div class="mock-photo-art"></div>
-                        <span>Galería local con extracción cromática</span>
-                      </div>
-                      <div class="mock-gallery-cards">
-                        <div class="mock-card-row"><span>CPU · Normal</span><strong class="mono">61°C</strong></div>
-                        <div class="mock-card-row"><span>GPU · Fresca</span><strong class="mono">48°C</strong></div>
-                        <div class="mock-card-row"><span>Perfil activo</span><strong class="accent-text">Equilibrado</strong></div>
-                        <div class="mock-card-row"><span>Límite de batería</span><strong class="mono accent-text">80% ON</strong></div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <p class="gallery-caption">
-                <strong>Portada:</strong> resumen instantáneo de CPU, GPU, ventiladores, memoria, disco y batería junto a tus fotos locales con color adaptativo.
-              </p>
-            </div>
-
-            <!-- Panel 2: Ventiladores -->
-            <div
-              class="gallery-panel"
-              role="tabpanel"
-              id="panel-ventiladores"
-              aria-labelledby="tab-ventiladores"
-              data-gallery-panel="ventiladores"
-              hidden
-            >
-              <div class="app-window-frame">
-                <div class="screenshot-slot" data-screenshot-slot>
-                  <img
-                    src="screenshots/ventiladores.png"
-                    alt="Vista Ventiladores de Klementine"
-                    class="screenshot-img"
-                    loading="lazy"
-                    decoding="async"
-                    data-screenshot-img
-                  />
-                  <div class="mockup-fallback mockup-gallery-simple" data-screenshot-fallback aria-hidden="true">
-                    <div class="mock-gallery-header">
-                      <span>Ventiladores · Telemetría hwmon</span>
-                      <span class="mono">docs/screenshots/ventiladores.png</span>
-                    </div>
-                    <div class="mock-fans-grid">
-                      <div class="mock-fan-box">
-                        <div class="mock-fan-top">
-                          <span>Ventilador CPU</span>
-                          <span class="mini-chip is-accent">Auto</span>
-                        </div>
-                        <div class="mock-fan-rpm mono">2377 <small>RPM</small></div>
-                        <div class="mock-wave"></div>
-                        <div class="mock-fan-foot mono">Mín 2321 · Máx 2652 RPM</div>
-                      </div>
-                      <div class="mock-fan-box">
-                        <div class="mock-fan-top">
-                          <span>Ventilador GPU</span>
-                          <span class="mini-chip is-accent">Auto</span>
-                        </div>
-                        <div class="mock-fan-rpm mono">2570 <small>RPM</small></div>
-                        <div class="mock-wave"></div>
-                        <div class="mock-fan-foot mono">Mín 2507 · Máx 2949 RPM</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <p class="gallery-caption">
-                <strong>Ventiladores:</strong> gráficas en vivo de los últimos 135 segundos, nivel acústico estimado y control enlazado o separado de CPU y GPU.
-              </p>
-            </div>
-
-            <!-- Panel 3: CPU -->
-            <div
-              class="gallery-panel"
-              role="tabpanel"
-              id="panel-cpu"
-              aria-labelledby="tab-cpu"
-              data-gallery-panel="cpu"
-              hidden
-            >
-              <div class="app-window-frame">
-                <div class="screenshot-slot" data-screenshot-slot>
-                  <img
-                    src="screenshots/cpu.png"
-                    alt="Vista CPU de Klementine"
-                    class="screenshot-img"
-                    loading="lazy"
-                    decoding="async"
-                    data-screenshot-img
-                  />
-                  <div class="mockup-fallback mockup-gallery-simple" data-screenshot-fallback aria-hidden="true">
-                    <div class="mock-gallery-header">
-                      <span>CPU · Hilos, frecuencias y consumo RAPL</span>
-                      <span class="mono">docs/screenshots/cpu.png</span>
-                    </div>
-                    <div class="mock-cpu-layout">
-                      <div class="mock-cpu-left">
-                        <div class="mock-card-row"><span>Carga global</span><strong class="mono">15%</strong></div>
-                        <div class="mock-card-row"><span>Consumo actual</span><strong class="mono">28.5 W</strong></div>
-                        <div class="mock-card-row"><span>Modo activo</span><strong class="accent-text">Gaming 90%</strong></div>
-                        <div class="mock-card-row"><span>Margen térmico</span><strong class="mono">37°C libres</strong></div>
-                      </div>
-                      <div class="mock-cpu-cores">
-                        <div class="mock-core mono"><span>00</span><b>12%</b></div>
-                        <div class="mock-core mono"><span>01</span><b>18%</b></div>
-                        <div class="mock-core mono"><span>02</span><b>13%</b></div>
-                        <div class="mock-core mono"><span>03</span><b>42%</b></div>
-                        <div class="mock-core mono"><span>04</span><b>29%</b></div>
-                        <div class="mock-core mono"><span>05</span><b>19%</b></div>
-                        <div class="mock-core mono"><span>06</span><b>10%</b></div>
-                        <div class="mock-core mono"><span>07</span><b>08%</b></div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <p class="gallery-caption">
-                <strong>CPU:</strong> actividad por núcleo de rendimiento y eficiencia, consumo energético RAPL, límite de potencia y procesos más activos.
-              </p>
-            </div>
-
-            <!-- Panel 4: Diagnóstico -->
-            <div
-              class="gallery-panel"
-              role="tabpanel"
-              id="panel-diagnostico"
-              aria-labelledby="tab-diagnostico"
-              data-gallery-panel="diagnostico"
-              hidden
-            >
-              <div class="app-window-frame">
-                <div class="screenshot-slot" data-screenshot-slot>
-                  <img
-                    src="screenshots/diagnostico.png"
-                    alt="Vista Diagnóstico y Consejos de Klementine"
-                    class="screenshot-img"
-                    loading="lazy"
-                    decoding="async"
-                    data-screenshot-img
-                  />
-                  <div class="mockup-fallback mockup-gallery-simple" data-screenshot-fallback aria-hidden="true">
-                    <div class="mock-gallery-header">
-                      <span>Consejos · Diagnóstico local en Rust</span>
-                      <span class="mono">docs/screenshots/diagnostico.png</span>
-                    </div>
-                    <div class="mock-diag-layout">
-                      <div class="mock-diag-hero">
-                        <div class="score-ring score-ring-lg">
-                          <strong class="mono">94</strong>
-                          <span>/ 100</span>
-                        </div>
-                        <div>
-                          <div class="mock-diag-badge">● Óptimo · 5 áreas evaluadas</div>
-                          <p class="mock-diag-text">
-                            Equipo fresco y estable con margen térmico de 40°C y batería protegida al 80%.
-                          </p>
-                        </div>
-                      </div>
-                      <div class="mock-diag-bars">
-                        <div class="mock-diag-bar"><span>Térmica</span><div class="mock-bar"><span style="width:100%"></span></div><b class="mono">100</b></div>
-                        <div class="mock-diag-bar"><span>Ventilación</span><div class="mock-bar"><span style="width:100%"></span></div><b class="mono">100</b></div>
-                        <div class="mock-diag-bar"><span>Batería</span><div class="mock-bar"><span style="width:100%"></span></div><b class="mono">100</b></div>
-                        <div class="mock-diag-bar"><span>Memoria</span><div class="mock-bar"><span style="width:96%"></span></div><b class="mono">96</b></div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <p class="gallery-caption">
-                <strong>Diagnóstico:</strong> puntuación global <code>0–100</code> con recomendaciones claras y acciones directas calculadas 100% en tu equipo.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 5. Sección "Instalar en 1 minuto" -->
-      <section class="section-container section-block" id="instalar">
-        <div class="section-heading reveal">
-          <span class="eyebrow">Sin complicaciones</span>
-          <h2>Instalar en 1 minuto.</h2>
-          <p>
-            Elige el formato que prefieras. En cualquier portátil Linux funciona al instante para telemetría completa y perfiles de CPU.
-          </p>
-        </div>
+      <!-- Instalación con comandos reales de giomarhuacho150/klementine -->
+      <section class="section container" id="instalar">
+        <header class="section-head">
+          <span class="eyebrow mono">Instalación</span>
+          <h2>Lista en menos de un minuto.</h2>
+        </header>
 
         <div class="install-grid">
-          <!-- Opción AppImage -->
-          <article class="install-card km-spotlight reveal">
-            <div class="install-step-head">
-              <span class="step-badge mono">01</span>
-              <div>
-                <h3>Universal (.AppImage)</h3>
-                <p class="install-sub">Arch, CachyOS, Fedora, openSUSE y cualquier distro Linux</p>
-              </div>
+          <article class="card">
+            <div class="card-top">
+              <h3>Universal (.AppImage)</h3>
+              <span class="pill-meta mono">CachyOS · Arch · Fedora</span>
             </div>
-            <ol class="install-steps">
-              <li>Descarga el archivo <code>.AppImage</code> desde el botón superior.</li>
-              <li>Dale permisos de ejecución y ábrelo directamente:</li>
-            </ol>
-            <div class="code-box">
-              <pre><code class="mono" id="code-appimage">chmod +x Klementine-*.AppImage
-./Klementine-*.AppImage</code></pre>
-              <button
-                type="button"
-                class="copy-btn"
-                data-copy-target="code-appimage"
-                aria-label="Copiar comandos para AppImage"
-              >
-                Copiar
-              </button>
+            <p>Descarga el ejecutable universal, dale permisos y ábrelo directamente sin instalar dependencias.</p>
+            <div class="code-block">
+              <pre><code class="mono" id="cmd-appimage">chmod +x Klementine_*.AppImage
+./Klementine_*.AppImage</code></pre>
+              <button type="button" class="copy-btn" data-copy="cmd-appimage">Copiar</button>
             </div>
           </article>
 
-          <!-- Opción .deb -->
-          <article class="install-card km-spotlight reveal">
-            <div class="install-step-head">
-              <span class="step-badge mono">02</span>
-              <div>
-                <h3>Ubuntu / Debian (.deb)</h3>
-                <p class="install-sub">Ubuntu, Debian, Linux Mint, Pop!_OS y derivadas</p>
-              </div>
+          <article class="card">
+            <div class="card-top">
+              <h3>Debian / Ubuntu (.deb)</h3>
+              <span class="pill-meta mono">Ubuntu · Mint · Pop!_OS</span>
             </div>
-            <ol class="install-steps">
-              <li>Descarga el paquete <code>.deb</code> de la última versión.</li>
-              <li>Instálalo con <code>apt</code> para integrar el icono en tu menú:</li>
-            </ol>
-            <div class="code-box">
-              <pre><code class="mono" id="code-deb">sudo apt install ./klementine_*.deb</code></pre>
-              <button
-                type="button"
-                class="copy-btn"
-                data-copy-target="code-deb"
-                aria-label="Copiar comando para paquete deb"
-              >
-                Copiar
-              </button>
+            <p>Instala el paquete nativo con <code>apt</code> para integrar Klementine directamente en tu menú de aplicaciones.</p>
+            <div class="code-block">
+              <pre><code class="mono" id="cmd-deb">sudo apt install ./Klementine_*.deb</code></pre>
+              <button type="button" class="copy-btn" data-copy="cmd-deb">Copiar</button>
             </div>
           </article>
-        </div>
 
-        <!-- Bloque opcional para helper y Acer Nitro (linuwu_sense) -->
-        <article class="helper-card km-spotlight reveal">
-          <div class="helper-head">
-            <span class="bento-tag mono">Opcional · Control avanzado</span>
-            <h3>Helper privilegiado y soporte Acer Nitro (<code>linuwu_sense</code>)</h3>
+          <article class="card span-2">
+            <div class="card-top">
+              <h3>Helper privilegiado opcional (Acer Nitro / <code>linuwu_sense</code>)</h3>
+              <span class="pill-meta mono">Polkit · Opcional</span>
+            </div>
             <p>
-              <strong>En cualquier portátil Linux</strong>, Klementine funciona directamente nada más abrirla para telemetría completa y perfiles de CPU. Si además quieres ajustar perfiles de CPU sin pedir contraseña cada vez —o desbloquear control manual de ventiladores y límite de batería al 80% en portátiles <strong>Acer Nitro / Predator</strong> con el módulo de kernel
-              <a href="https://github.com/0x7375646F/Linuwu-Sense" target="_blank" rel="noopener noreferrer"><code>linuwu_sense</code></a>—, instala el helper mínimo con Polkit:
+              Para telemetría y uso normal no necesitas nada más. Si quieres cambiar perfiles de CPU sin introducir contraseña cada vez —o habilitar el control manual de ventiladores y límite de batería al 80% en portátiles Acer Nitro/Predator con
+              <a class="inline-link" href="https://github.com/0x7375646F/Linuwu-Sense" target="_blank" rel="noopener noreferrer">Linuwu-Sense</a>—, instala el helper mínimo desde el repositorio:
             </p>
-          </div>
-          <div class="code-box code-box-wide">
-            <pre><code class="mono" id="code-helper">git clone https://github.com/klementine-app/klementine.git
+            <div class="code-block">
+              <pre><code class="mono" id="cmd-helper">git clone https://github.com/giomarhuacho150/klementine.git
 cd klementine
 sudo ./scripts/install-helper.sh</code></pre>
-            <button
-              type="button"
-              class="copy-btn"
-              data-copy-target="code-helper"
-              aria-label="Copiar comandos del helper privilegiado"
-            >
-              Copiar
-            </button>
-          </div>
-          <p class="helper-footnote">
-            Se instala exclusivamente en <code>/usr/local/bin/klementine-helper</code> con reglas Polkit para usuarios en <code>wheel</code> o <code>sudo</code>. Puedes retirarlo cuando quieras con <code>sudo ./scripts/uninstall-helper.sh</code>.
-          </p>
-        </article>
+              <button type="button" class="copy-btn" data-copy="cmd-helper">Copiar</button>
+            </div>
+            <p class="footnote">
+              Se instala en <code>/usr/local/bin/klementine-helper</code> con reglas Polkit para <code>wheel</code>/<code>sudo</code>. Desinstalable con <code>sudo ./scripts/uninstall-helper.sh</code>.
+            </p>
+          </article>
+        </div>
       </section>
     </main>
 
-    <!-- 6. Footer minimalista -->
-    <footer class="site-footer">
-      <div class="section-container footer-inner">
-        <div class="footer-brand">
-          <span class="brand-dot" aria-hidden="true"></span>
-          <span>Klementine · Software libre bajo licencia MIT</span>
-        </div>
-
-        <nav class="footer-links" aria-label="Enlaces del proyecto">
-          <a href="#" data-repo-link="repo" target="_blank" rel="noopener noreferrer">Repositorio</a>
-          <a href="#" data-repo-link="issues" target="_blank" rel="noopener noreferrer">Issues</a>
-          <a href="#" data-repo-link="changelog" target="_blank" rel="noopener noreferrer">Changelog</a>
-        </nav>
-      </div>
+    <footer class="footer container">
+      <span class="mono muted">Klementine · Software libre bajo licencia MIT</span>
+      <nav class="footer-links" aria-label="Enlaces del proyecto">
+        <a href="https://github.com/giomarhuacho150/klementine" target="_blank" rel="noopener noreferrer">Repositorio</a>
+        <a href="https://github.com/giomarhuacho150/klementine/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/giomarhuacho150/klementine/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+        <a href="https://github.com/giomarhuacho150/klementine/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a>
+      </nav>
     </footer>
 
     <script src="app.js" defer></script>
