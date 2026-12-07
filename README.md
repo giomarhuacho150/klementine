@@ -2,9 +2,12 @@
 
 **Centro de control y monitor de hardware minimalista para Linux.**
 
-Klementine es una aplicación de escritorio ligera construida con **Tauri v2 (Rust)** y **React + TypeScript** diseñada con una estética mate limpia, compatible con Wayland y X11, y enfocada en ofrecer telemetría real del sistema y control térmico seguro sin ejecutar nunca la interfaz gráfica como `root`.
+[**Web oficial**](https://giomarhuacho150.github.io/klementine/) · [**Descargar última versión**](https://github.com/giomarhuacho150/klementine/releases/latest) · [**Reportar un fallo**](https://github.com/giomarhuacho150/klementine/issues)
+
+Klementine es una aplicación de escritorio ligera construida con **Tauri v2 (Rust)** y **React + TypeScript** diseñada con una estética mate limpia, compatible con Wayland y X11, y enfocada en ofrecer telemetría real del sistema y control térmico seguro sin ejecutar la interfaz gráfica como `root`.
 
 ---
+
 ![Portada de Klementine](docs/screenshots/portada.png)
 
 ## Capturas
@@ -16,6 +19,52 @@ Klementine es una aplicación de escritorio ligera construida con **Tauri v2 (Ru
 | GPU | Consejos y diagnóstico |
 | :---: | :---: |
 | ![GPU](docs/screenshots/gpu.png) | ![Diagnóstico](docs/screenshots/diagnostico.png) |
+
+---
+
+## Instalación rápida (usuarios)
+
+Descarga el instalador para tu sistema desde la [**web oficial**](https://giomarhuacho150.github.io/klementine/) o desde [**GitHub Releases**](https://github.com/giomarhuacho150/klementine/releases/latest).
+
+### AppImage (Arch, CachyOS, Fedora, openSUSE y cualquier distro Linux)
+
+1. Da permisos de ejecución al archivo descargado y ábrelo:
+
+```bash
+chmod +x Klementine_*_amd64.AppImage
+./Klementine_*_amd64.AppImage
+```
+
+> **Añadir al menú de aplicaciones:** Los archivos `.AppImage` son portables y no crean un acceso directo automáticamente. Si quieres que Klementine aparezca en tu lanzador con su icono, arrastra el archivo a **Gear Lever** (disponible en Flatpak / Discover) o muévelo a una carpeta fija y crea un archivo `.desktop` en `~/.local/share/applications/`.
+
+### Paquete `.deb` (Ubuntu, Debian, Linux Mint, Pop!_OS)
+
+```bash
+sudo apt install ./klementine_*_amd64.deb
+```
+
+### (Opcional) Activar control de ventiladores, CPU y límite de batería al 80%
+
+Sin este paso, Klementine funciona en modo **solo lectura** (telemetría completa y diagnóstico). Para habilitar el control de hardware sin ejecutar la interfaz como `root`, instala el helper y las reglas de Polkit con este bloque (no requiere Rust ni Node):
+
+```bash
+git clone --depth 1 [https://github.com/giomarhuacho150/klementine.git](https://github.com/giomarhuacho150/klementine.git) /tmp/klementine-setup
+sudo /tmp/klementine-setup/scripts/install-helper.sh
+rm -rf /tmp/klementine-setup
+```
+
+Cierra y vuelve a abrir Klementine para que cambie de **Solo lectura** a **Control activo**.
+
+Para desinstalar el helper en cualquier momento:
+
+```bash
+git clone --depth 1 [https://github.com/giomarhuacho150/klementine.git](https://github.com/giomarhuacho150/klementine.git) /tmp/klementine-setup
+sudo /tmp/klementine-setup/scripts/uninstall-helper.sh
+rm -rf /tmp/klementine-setup
+```
+
+---
+
 ## Capacidades principales
 
 - **Portada unificada**:
@@ -24,7 +73,7 @@ Klementine es una aplicación de escritorio ligera construida con **Tauri v2 (Ru
   - Controles rápidos para perfiles de energía (**Silencio**, **Equilibrado**, **Turbo**), presets personalizados, **Batería 80%** y **Max Fan** con micro-ayudas didácticas.
 - **Ventiladores**: lectura en vivo de RPM desde `hwmon` y control de modos (**Auto**, **Brisa 50%**, **Turbo 100%**, **Manual 0–100%** con opción de enlazar o separar CPU y GPU) cuando el módulo del kernel lo soporta.
 - **CPU**: monitoreo por núcleo lógico (núcleos potentes y de ahorro, uso y frecuencia en GHz), temperatura de paquete, consumo energético (`intel-rapl`), y control unificado de perfiles (**Eco**, **Gaming 90%**, **Turbo 100%**, **Manual 50–100%**).
-- **GPU**: detección automática de topologías híbridas (iGPU + dGPU) por bus PCI. Respeta estrictamente el estado de ahorro profundo **D3cold** comprobando `/sys/bus/pci/devices/*/power/runtime_status` antes de invocar `nvidia-smi` para no despertar la GPU dedicada innecesariamente.
+- **GPU**: detección automática de topologías híbridas (iGPU + dGPU) por bus PCI. Respeta el estado de ahorro profundo **D3cold** comprobando `/sys/bus/pci/devices/*/power/runtime_status` antes de invocar `nvidia-smi` para no despertar la GPU dedicada innecesariamente.
 - **Consejos**: motor de diagnóstico profundo local en Rust en 5 áreas con puntuación global `0–100` y acciones directas de un clic, más guía esencial de mantenimiento en Linux.
 - **Ajustes organizados en 3 sub-pestañas (`Personalizar`, `Actualizaciones`, `Comunidad`)**:
   - **Tres apariencias mate** persistidas localmente: **Carbón mate**, **Claro mate** y **Adaptativo** (`Sutil` | `Vivo`), más estilos de fondo **Sólido** y **Cristal ambiental**.
@@ -35,7 +84,7 @@ Klementine es una aplicación de escritorio ligera construida con **Tauri v2 (Ru
 
 ## Tabla de compatibilidad en Linux
 
-Klementine arranca de forma limpia en **cualquier distribución Linux moderna** en modo de telemetría de solo lectura si el helper privilegiado o un driver específico de portátil no están presentes.
+Klementine arranca en **cualquier distribución Linux moderna** en modo de telemetría de solo lectura si el helper privilegiado o un driver específico de portátil no están presentes.
 
 | Funcionalidad | Requisitos en el sistema | Distros / Equipos compatibles |
 | :--- | :--- | :--- |
@@ -48,7 +97,7 @@ Klementine arranca de forma limpia en **cualquier distribución Linux moderna** 
 
 ## Arquitectura de seguridad (sin UI como root)
 
-Klementine **nunca ejecuta WebKitGTK, Tauri ni React con privilegios de administrador**. Toda escritura en `sysfs` sigue un modelo estricto de separación de privilegios:
+Klementine **no ejecuta WebKitGTK, Tauri ni React con privilegios de administrador**. Toda escritura en `sysfs` sigue un modelo estricto de separación de privilegios:
 
 1. La interfaz gráfica corre como usuario normal y únicamente realiza lecturas no privilegiadas (`sysfs`, `/proc`, `hwmon`, `lspci`, `nvidia-smi` cuando la dGPU está activa).
 2. Las acciones de escritura invocan `pkexec /usr/local/bin/klementine-helper <subcomando> [argumentos]`.
@@ -60,11 +109,11 @@ Para más detalles técnicos consulta [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE
 
 ---
 
-## Instalación y compilación local
+## Compilación local (desarrolladores)
 
 ### 1. Dependencias del sistema
 
-Necesitas **Rust** (toolchain estable via `rustup`), **Node.js 20+**, **pnpm** y las librerías de desarrollo de WebKitGTK / GTK3 requeridas por Tauri v2:
+Necesitas **Rust** (toolchain estable vía `rustup`), **Node.js 20+**, **pnpm** y las librerías de desarrollo de WebKitGTK / GTK3 requeridas por Tauri v2:
 
 **Arch Linux / CachyOS:**
 
@@ -90,22 +139,20 @@ sudo dnf install -y @development-tools curl openssl-devel gtk3-devel \
 ### 2. Clonar e instalar dependencias del proyecto
 
 ```bash
-git clone <URL_DEL_REPOSITORIO> klementine
+git clone [https://github.com/giomarhuacho150/klementine.git](https://github.com/giomarhuacho150/klementine.git)
 cd klementine
 pnpm install
 ```
 
-> La URL del repositorio para enlaces externos y comprobación de actualizaciones se configura en un único archivo: `src/config/appLinks.ts`.
+> La URL del repositorio para enlaces externos y comprobación de actualizaciones se configura en `src/config/appLinks.ts` y `src-tauri/src/updater.rs`.
 
-### 3. (Opcional) Instalar el helper privilegiado y reglas Polkit
-
-Solo es necesario si deseas modificar perfiles de CPU, ventiladores o limitador de batería desde la app:
+### 3. (Opcional) Instalar el helper desde el repo local
 
 ```bash
 sudo ./scripts/install-helper.sh
 ```
 
-Para desinstalarlo en cualquier momento:
+Para desinstalarlo:
 
 ```bash
 sudo ./scripts/uninstall-helper.sh
@@ -117,7 +164,7 @@ sudo ./scripts/uninstall-helper.sh
 # Modo desarrollo (Vite + Tauri)
 pnpm tauri dev
 
-# Compilación de producción (binario + paquetes nativos)
+# Compilación de producción (.AppImage y .deb)
 pnpm tauri build
 ```
 
