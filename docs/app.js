@@ -19,35 +19,41 @@
     // 2. Visor interactivo de capturas
     const VIEWS = {
         portada: {
-            index: "01 / 05",
-            src: "screenshots/portada.png",
+            index: "01 / 06",
+            src: "screenshots/portada.png?v=1.1.1",
             alt: "Vista de Portada de Klementine",
             caption:
                 "Control rápido de perfiles, combinaciones personalizadas, límite de batería al 80% y tema adaptativo.",
         },
         ventiladores: {
-            index: "02 / 05",
-            src: "screenshots/ventiladores.png",
+            index: "02 / 06",
+            src: "screenshots/ventiladores.png?v=1.1.1",
             alt: "Vista de Ventiladores de Klementine",
             caption: "Modos Auto, Brisa 50%, Turbo 100% y control manual enlazado con lectura de RPM en tiempo real.",
         },
         cpu: {
-            index: "03 / 05",
-            src: "screenshots/cpu.png",
+            index: "03 / 06",
+            src: "screenshots/cpu.png?v=1.1.1",
             alt: "Vista de CPU de Klementine",
             caption: "Límites de potencia Eco, Gaming 90% y Turbo, temperatura, frecuencias y procesos activos.",
         },
         gpu: {
-            index: "04 / 05",
-            src: "screenshots/gpu.png",
+            index: "04 / 06",
+            src: "screenshots/gpu.png?v=1.1.1",
             alt: "Vista de GPU de Klementine",
             caption: "Monitorización de GPU híbrida, consumo, memoria VRAM y detección real de apps despiertas.",
         },
-        diagnostico: {
-            index: "05 / 05",
-            src: "screenshots/diagnostico.png",
-            alt: "Vista de Consejos y Diagnóstico de Klementine",
-            caption: "Diagnóstico local 100/100 de térmica, ventilación, CPU, memoria y GPU sin ruido técnico.",
+        consejos: {
+            index: "05 / 06",
+            src: "screenshots/consejos.png?v=1.1.1",
+            alt: "Vista de Consejos de Klementine",
+            caption: "Recomendaciones prácticas basadas en las métricas reales de tu equipo.",
+        },
+        ajustes: {
+            index: "06 / 06",
+            src: "screenshots/ajustes.png?v=1.1.1",
+            alt: "Vista de Ajustes de Klementine",
+            caption: "Personalización, componentes, actualizaciones y comunidad en un solo lugar.",
         },
     };
 
