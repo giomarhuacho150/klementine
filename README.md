@@ -44,7 +44,7 @@
 Funciona en Arch Linux, CachyOS, Fedora, openSUSE, Ubuntu y la mayoría de distribuciones x86_64. Descarga la última versión en `$HOME/.local/bin/Klementine.AppImage`, extrae el icono y crea el acceso en tu menú de aplicaciones:
 
 ```bash
-curl -fsSL [https://raw.githubusercontent.com/giomarhuacho150/klementine/master/scripts/install.sh](https://raw.githubusercontent.com/giomarhuacho150/klementine/master/scripts/install.sh) | bash
+curl -fsSL https://raw.githubusercontent.com/giomarhuacho150/klementine/master/scripts/install.sh | bash
 ```
 
 <details>
@@ -130,7 +130,7 @@ Las funciones de control de hardware y grabación se gestionan desde **Ajustes �
 Requisitos: Rust estable, Node.js 20+, `pnpm` y dependencias de sistema de [Tauri v2 para Linux](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
-git clone [https://github.com/giomarhuacho150/klementine.git](https://github.com/giomarhuacho150/klementine.git)
+git clone https://github.com/giomarhuacho150/klementine.git
 cd klementine
 pnpm install
 
