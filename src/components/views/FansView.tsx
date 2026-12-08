@@ -11,7 +11,7 @@ import type {
 } from "../../types/system";
 import { getHumanTempLabel } from "../../utils/temperatures";
 import { FanBladeIcon, formatInvokeError } from "../HardwarePanel";
-import { PillCapsule, SurfaceCard } from "../ui/SurfaceCard";
+import { SurfaceCard } from "../ui/SurfaceCard";
 import {
   SegmentedControl,
   type SegmentedOption,
@@ -39,13 +39,13 @@ const FAN_MODES: SegmentedOption<FanModeId>[] = [
   },
   {
     id: "breeze",
-    label: "Brisa (50%)",
+    label: "Brisa 50%",
     title:
       "Mantiene un aire suave y constante al 50% para evitar subidas bruscas de ruido.",
   },
   {
     id: "turbo",
-    label: "Turbo (100%)",
+    label: "Turbo 100%",
     title:
       "Pone los ventiladores al máximo al instante para enfriar el equipo rápido durante tareas muy intensas.",
   },
@@ -70,12 +70,12 @@ function getAcousticProfile(rpm: number): {
 
 function AcousticIndicator({ level }: { level: 1 | 2 | 3 }) {
   return (
-    <span className="inline-flex items-end gap-[2.5px]" aria-hidden="true">
+    <span className="inline-flex items-end gap-[3px]" aria-hidden="true">
       {[1, 2, 3].map((bar) => (
         <span
           key={bar}
-          style={{ height: `${bar * 3 + 3}px` }}
-          className={`w-[2.5px] rounded-full transition-colors duration-300 ${
+          style={{ height: `${bar * 3.5 + 3.5}px` }}
+          className={`w-[3px] rounded-full transition-colors duration-300 ${
             bar <= level ? "bg-[var(--km-accent)]" : "bg-[var(--km-track)]"
           }`}
         />
@@ -104,7 +104,7 @@ function RadialTachometer({ rpm, pct }: RadialTachometerProps) {
   const showBreathingHalo = visualPct > 0 && rpm >= 2200;
 
   return (
-    <div className="relative flex h-[clamp(82px,11vh,118px)] w-[clamp(82px,11vh,118px)] shrink-0 items-center justify-center">
+    <div className="relative flex h-[clamp(104px,12.5vh,142px)] w-[clamp(104px,12.5vh,142px)] shrink-0 items-center justify-center">
       <svg
         viewBox={`0 0 ${size} ${size}`}
         className="h-full w-full overflow-visible"
@@ -122,21 +122,19 @@ function RadialTachometer({ rpm, pct }: RadialTachometerProps) {
           </filter>
         </defs>
 
-        {/* Pista base de 240° */}
         <circle
           cx={center}
           cy={center}
           r={radius}
           fill="none"
           stroke="var(--km-track)"
-          strokeWidth="4.5"
+          strokeWidth="4.75"
           strokeLinecap="round"
           strokeDasharray={`${arcLength.toFixed(2)} ${circumference.toFixed(2)}`}
           transform={`rotate(150 ${center} ${center})`}
           style={{ transition: "stroke 350ms ease" }}
         />
 
-        {/* Halo respiratorio sutil cuando suben las RPM */}
         {showBreathingHalo ? (
           <circle
             cx={center}
@@ -158,14 +156,13 @@ function RadialTachometer({ rpm, pct }: RadialTachometerProps) {
           />
         ) : null}
 
-        {/* Arco activo animado suavemente con CSS */}
         <circle
           cx={center}
           cy={center}
           r={radius}
           fill="none"
           stroke="var(--km-accent)"
-          strokeWidth="4.5"
+          strokeWidth="4.75"
           strokeLinecap="round"
           strokeDasharray={`${arcLength.toFixed(2)} ${circumference.toFixed(2)}`}
           strokeDashoffset={dashOffset.toFixed(2)}
@@ -178,12 +175,11 @@ function RadialTachometer({ rpm, pct }: RadialTachometerProps) {
         />
       </svg>
 
-      {/* Cifra principal centrada dentro del arco radial */}
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pt-1">
-        <span className="font-mono-num text-[clamp(1.1rem,1.55vw,1.6rem)] leading-none font-light tracking-[-0.02em] text-[var(--km-text-heading)]">
+        <span className="font-mono-num text-[clamp(1.2rem,1.65vw,1.7rem)] leading-none font-normal tracking-[-0.02em] text-[var(--km-text-heading)]">
           {rpm}
         </span>
-        <span className="font-mono-num mt-0.5 text-[clamp(8.5px,0.68vw,10.5px)] tracking-wider text-[var(--km-text-muted)]">
+        <span className="font-mono-num mt-1 text-[11px] tracking-wider text-[var(--km-text-muted)]">
           RPM
         </span>
       </div>
@@ -195,7 +191,6 @@ interface TurbineCardProps {
   title: string;
   rpm: number;
   barPct: number;
-  targetLabel: string;
   tempLabel: string;
   tempHumanBadge?: string;
   isHot?: boolean;
@@ -211,7 +206,6 @@ function TurbineCard({
   title,
   rpm,
   barPct,
-  targetLabel,
   tempLabel,
   tempHumanBadge,
   isHot = false,
@@ -235,38 +229,35 @@ function TurbineCard({
     <SurfaceCard
       interactive
       staggerIndex={staggerIndex}
-      className="flex min-h-0 flex-col gap-[clamp(0.65rem,1.3vh,1.3rem)] overflow-hidden p-[clamp(1rem,1.75vw,1.85rem)]"
+      className="flex min-h-[clamp(350px,42vh,460px)] flex-col gap-4 overflow-hidden p-[clamp(1.2rem,1.8vw,1.95rem)]"
     >
-      {/* Cabecera */}
+      {/* Cabecera de monitoreo */}
       <div className="flex shrink-0 items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <FanBladeIcon
             rpm={rpm}
-            className="h-[clamp(16px,1.35vw,20px)] w-[clamp(16px,1.35vw,20px)]"
+            className="h-[18px] w-[18px]"
           />
-          <span className="text-[clamp(13px,1.02vw,15.5px)] font-normal text-[var(--km-text-strong)]">
+          <span className="text-[clamp(14.5px,1.08vw,16.5px)] font-medium text-[var(--km-text-heading)]">
             {title}
           </span>
         </div>
-        <PillCapsule
-          elevated
-          className="font-mono-num px-3 py-0.5 text-[clamp(10px,0.78vw,11.75px)] text-[var(--km-text-secondary)]"
-        >
-          {targetLabel}
-        </PillCapsule>
+        <span className="font-mono-num text-[13px] text-[var(--km-text-muted)]">
+          {roundedUsePct}% esfuerzo
+        </span>
       </div>
 
-      {/* Tacómetro de arco radial + resumen térmico y uso actual */}
-      <div className="flex shrink-0 items-center gap-[clamp(0.9rem,1.6vw,1.75rem)]">
+      {/* Tacómetro radial + temperatura y acústica */}
+      <div className="flex shrink-0 items-center gap-4">
         <RadialTachometer rpm={rpm} pct={barPct} />
 
-        <div className="grid min-w-0 flex-1 grid-cols-2 gap-[clamp(0.55rem,0.9vw,0.95rem)]">
-          <div className="flex min-w-0 flex-col gap-1 rounded-[18px] bg-[var(--km-surface-subtle)] px-3.5 py-2.5 transition-colors duration-300">
-            <span className="truncate text-[clamp(9.75px,0.72vw,11px)] text-[var(--km-text-muted)]">
+        <div className="grid min-w-0 flex-1 grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-1 rounded-[18px] bg-[var(--km-surface-subtle)] px-4 py-3 transition-colors duration-300">
+            <span className="truncate text-[13px] text-[var(--km-text-muted)]">
               {tempCaption}
             </span>
             <div className="flex min-w-0 items-baseline gap-1.5">
-              <span className="font-mono-num shrink-0 text-[clamp(13px,1vw,15.5px)] font-normal text-[var(--km-text-primary)]">
+              <span className="font-mono-num shrink-0 text-[clamp(15px,1.12vw,17px)] font-medium text-[var(--km-text-primary)]">
                 {tempLabel}
               </span>
               {tempHumanBadge ? (
@@ -274,7 +265,7 @@ function TurbineCard({
                   style={
                     isHot ? { color: "var(--km-thermal-warm)" } : undefined
                   }
-                  className="truncate text-[clamp(10px,0.74vw,11.25px)] text-[var(--km-text-muted)]"
+                  className="truncate text-[13px] text-[var(--km-text-secondary)]"
                 >
                   · {tempHumanBadge}
                 </span>
@@ -282,29 +273,32 @@ function TurbineCard({
             </div>
           </div>
 
-          <div
-            title="Porcentaje de giro actual respecto al máximo aproximado del ventilador"
-            className="flex min-w-0 flex-col gap-1 rounded-[18px] bg-[var(--km-surface-subtle)] px-3.5 py-2.5 transition-colors duration-300"
-          >
-            <span className="truncate text-[clamp(9.75px,0.72vw,11px)] text-[var(--km-text-muted)]">
-              Esfuerzo
+          <div className="flex min-w-0 flex-col gap-1 rounded-[18px] bg-[var(--km-surface-subtle)] px-4 py-3 transition-colors duration-300">
+            <span className="truncate text-[13px] text-[var(--km-text-muted)]">
+              Nivel acústico
             </span>
-            <span className="truncate text-[clamp(12px,0.94vw,14.5px)] font-normal text-[var(--km-text-primary)]">
-              Uso actual:{" "}
-              <span className="font-mono-num">{roundedUsePct}%</span>
+            <span className="flex items-center gap-2 text-[clamp(14px,1.02vw,15.5px)] font-medium text-[var(--km-text-primary)]">
+              <AcousticIndicator level={acoustic.level} />
+              <span>{acoustic.label}</span>
             </span>
           </div>
         </div>
       </div>
 
-      {/* Gráfica interactiva en vivo (SVG) contenida sin posibilidad de desbordar */}
-      <div className="flex min-h-[116px] flex-1 flex-col gap-1 overflow-hidden rounded-[18px] bg-[var(--km-surface-subtle)] px-3.5 py-2.5 transition-colors duration-300">
-        <div className="flex shrink-0 items-center justify-end text-[clamp(9.75px,0.72vw,11px)]">
-          <span className="font-mono-num text-[var(--km-text-faint)]">
+      {/* Gráfica interactiva en vivo */}
+      <div className="flex min-h-[clamp(140px,18vh,225px)] flex-1 flex-col gap-1.5 overflow-hidden rounded-[18px] bg-[var(--km-surface-subtle)] px-4 py-3 transition-colors duration-300">
+        <div className="flex shrink-0 items-center justify-between text-[13px]">
+          <span className="text-[var(--km-text-muted)]">
+            Mín / Máx:{" "}
+            <span className="font-mono-num font-medium text-[var(--km-text-primary)]">
+              {minVal} / {maxVal} RPM
+            </span>
+          </span>
+          <span className="font-mono-num text-[var(--km-text-secondary)]">
             {formatLiveWindowLabel(series.length, telemetryIntervalMs)}
           </span>
         </div>
-        <div className="min-h-[72px] min-w-0 w-full flex-1 overflow-hidden">
+        <div className="min-h-[clamp(96px,13vh,172px)] w-full min-w-0 flex-1 overflow-hidden">
           <SparklineChart
             data={series}
             min={0}
@@ -314,31 +308,6 @@ function TurbineCard({
             sampleIntervalMs={telemetryIntervalMs}
             ariaLabel={`Evolución de velocidad ${title}`}
           />
-        </div>
-      </div>
-
-      {/* Pie limpio: Mín / Máx sesión y nivel acústico estimado */}
-      <div
-        style={{ borderTop: "1px solid var(--km-divider)" }}
-        className="flex shrink-0 items-center justify-between gap-4 pt-2.5 text-[clamp(10.75px,0.82vw,12.75px)]"
-      >
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[clamp(9.75px,0.72vw,11px)] text-[var(--km-text-muted)]">
-            Mín / Máx sesión
-          </span>
-          <span className="font-mono-num text-[var(--km-text-primary)]">
-            {minVal} / {maxVal} RPM
-          </span>
-        </div>
-
-        <div className="flex flex-col items-end gap-0.5">
-          <span className="text-[clamp(9.75px,0.72vw,11px)] text-[var(--km-text-muted)]">
-            Nivel acústico
-          </span>
-          <span className="flex items-center gap-2 text-[var(--km-text-primary)]">
-            <AcousticIndicator level={acoustic.level} />
-            <span>{acoustic.label}</span>
-          </span>
         </div>
       </div>
     </SurfaceCard>
@@ -484,11 +453,6 @@ export function FansView({
   const cpuBarPct = Math.min(100, (cpuRpm / MAX_RPM_CEILING) * 100);
   const gpuBarPct = Math.min(100, (gpuRpm / MAX_RPM_CEILING) * 100);
 
-  const targetCpuLabel =
-    mode === "auto" ? "Auto" : `${Math.round(cpuPct)}% objetivo`;
-  const targetGpuLabel =
-    mode === "auto" ? "Auto" : `${Math.round(gpuPct)}% objetivo`;
-
   const cpuHumanTemp = getHumanTempLabel(metrics.cpuTempC);
   const gpuHumanTemp =
     !metrics.dgpuSuspended && metrics.gpuTempC > 0
@@ -496,81 +460,41 @@ export function FansView({
       : undefined;
 
   return (
-    <ScrollableView className="flex flex-col gap-[clamp(0.85rem,1.6vh,1.65rem)]">
-      {/* Cabecera y selector de modo */}
-      <div className="flex shrink-0 items-center justify-between gap-6">
-        <h1 className="text-[clamp(1.9rem,2.6vw,2.9rem)] leading-none font-light tracking-[-0.02em] text-[var(--km-text-heading)]">
+    <ScrollableView className="flex flex-col gap-[clamp(1.1rem,1.9vh,1.75rem)]">
+      {/* Cabecera limpia sin píldora redundante de RPM */}
+      <div className="flex shrink-0 items-center justify-between gap-4">
+        <h1 className="text-[clamp(1.95rem,2.6vw,2.9rem)] leading-none font-light tracking-[-0.02em] text-[var(--km-text-heading)]">
           Ventiladores
         </h1>
-
-        <SegmentedControl
-          options={FAN_MODES}
-          value={mode}
-          disabled={!canControlFans}
-          onChange={handleModeChange}
-          ariaLabel="Modo de ventilación"
-          className="w-[clamp(380px,35vw,540px)] shrink-0"
-        />
       </div>
 
-      {/* Dos tarjetas de ventiladores principales con tacómetro radial y gráfica contenida */}
-      <div className="grid flex-1 grid-cols-2 gap-[clamp(1.05rem,2vw,2.05rem)]">
-        <TurbineCard
-          title="Ventilador CPU"
-          rpm={cpuRpm}
-          barPct={cpuBarPct}
-          targetLabel={targetCpuLabel}
-          tempCaption="Temperatura CPU"
-          tempLabel={`${Math.round(metrics.cpuTempC)}°C`}
-          tempHumanBadge={cpuHumanTemp}
-          isHot={cpuHumanTemp === "Caliente"}
-          series={history.fanCpuRpm}
-          sessionMin={sessionStats.fanCpuMin}
-          sessionMax={sessionStats.fanCpuMax}
-          telemetryIntervalMs={telemetryIntervalMs}
-          staggerIndex={0}
-        />
-
-        <TurbineCard
-          title="Ventilador GPU"
-          rpm={gpuRpm}
-          barPct={gpuBarPct}
-          targetLabel={targetGpuLabel}
-          tempCaption="Temperatura GPU"
-          tempLabel={
-            metrics.dgpuSuspended
-              ? "En reposo"
-              : `${Math.round(metrics.gpuTempC)}°C`
-          }
-          tempHumanBadge={gpuHumanTemp}
-          isHot={gpuHumanTemp === "Caliente"}
-          series={history.fanGpuRpm}
-          sessionMin={sessionStats.fanGpuMin}
-          sessionMax={sessionStats.fanGpuMax}
-          telemetryIntervalMs={telemetryIntervalMs}
-          staggerIndex={1}
-        />
-      </div>
-
-      {/* Bloque inferior de control deslizante Manual */}
+      {/* TARJETA PROTAGONISTA DE CONTROL: selector de modo + ajuste manual unificados */}
       <SurfaceCard
         interactive
-        staggerIndex={2}
-        className="flex shrink-0 flex-col gap-[clamp(0.85rem,1.45vh,1.45rem)] px-[clamp(1.2rem,2vw,2rem)] py-[clamp(0.95rem,1.55vh,1.5rem)]"
+        variant="control"
+        staggerIndex={0}
+        className="flex shrink-0 flex-col gap-4 px-[clamp(1.25rem,2vw,2rem)] py-[clamp(1.15rem,1.8vh,1.65rem)]"
       >
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[clamp(13px,1vw,15.5px)] font-normal text-[var(--km-text-primary)]">
-              Control manual de velocidad
-            </span>
-            <span className="text-[clamp(11px,0.82vw,12.5px)] font-normal text-[var(--km-text-muted)]">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2.5">
+              <span className="text-[clamp(15px,1.12vw,17px)] font-medium text-[var(--km-text-heading)]">
+                Control de ventilación
+              </span>
+              {!canControlFans ? (
+                <span className="rounded-full bg-[var(--km-surface-subtle)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--km-text-strong)]">
+                  Solo lectura
+                </span>
+              ) : null}
+            </div>
+            <span className="text-[clamp(13px,0.92vw,14.25px)] font-normal text-[var(--km-text-secondary)]">
               {!canControlFans
-                ? "En este equipo los ventiladores se gestionan solos (solo lectura)."
+                ? "Ventiladores gestionados por firmware en este equipo."
                 : mode === "manual"
-                  ? "Mueve las barras y suelta para fijar la fuerza de cada ventilador."
+                  ? "Desliza las barras y suelta para fijar la fuerza de cada turbina."
                   : mode === "auto"
-                    ? "Modo automático activo. Pulsa Manual arriba si quieres elegir la velocidad."
-                    : "Preajuste rápido activo. Pulsa Manual arriba si quieres ajustar a tu gusto."}
+                    ? "Curva automática según temperatura. Elige un perfil o pasa a Manual."
+                    : "Perfil fijo activo. Cambia a Manual si prefieres ajustar cada turbina."}
             </span>
           </div>
 
@@ -584,7 +508,19 @@ export function FansView({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-[clamp(1.5rem,3.2vw,3.5rem)]">
+        <SegmentedControl
+          options={FAN_MODES}
+          value={mode}
+          disabled={!canControlFans}
+          onChange={handleModeChange}
+          ariaLabel="Modo de ventilación"
+          className="w-full"
+        />
+
+        <div
+          style={{ borderTop: "1px solid var(--km-divider)" }}
+          className="grid grid-cols-1 gap-5 pt-4 md:grid-cols-2 md:gap-[clamp(1.5rem,3vw,3rem)]"
+        >
           <MatteSlider
             label="Potencia ventilador CPU"
             value={mode === "auto" ? 0 : cpuPct}
@@ -603,6 +539,43 @@ export function FansView({
           />
         </div>
       </SurfaceCard>
+
+      {/* Tarjetas secundarias de monitoreo: RPM, temperatura y gráficas en vivo */}
+      <div className="grid grid-cols-1 gap-[clamp(1.05rem,2vw,1.9rem)] lg:grid-cols-2">
+        <TurbineCard
+          title="Ventilador CPU"
+          rpm={cpuRpm}
+          barPct={cpuBarPct}
+          tempCaption="Temperatura CPU"
+          tempLabel={`${Math.round(metrics.cpuTempC)}°C`}
+          tempHumanBadge={cpuHumanTemp}
+          isHot={cpuHumanTemp === "Caliente"}
+          series={history.fanCpuRpm}
+          sessionMin={sessionStats.fanCpuMin}
+          sessionMax={sessionStats.fanCpuMax}
+          telemetryIntervalMs={telemetryIntervalMs}
+          staggerIndex={1}
+        />
+
+        <TurbineCard
+          title="Ventilador GPU"
+          rpm={gpuRpm}
+          barPct={gpuBarPct}
+          tempCaption="Temperatura GPU"
+          tempLabel={
+            metrics.dgpuSuspended
+              ? "En reposo"
+              : `${Math.round(metrics.gpuTempC)}°C`
+          }
+          tempHumanBadge={gpuHumanTemp}
+          isHot={gpuHumanTemp === "Caliente"}
+          series={history.fanGpuRpm}
+          sessionMin={sessionStats.fanGpuMin}
+          sessionMax={sessionStats.fanGpuMax}
+          telemetryIntervalMs={telemetryIntervalMs}
+          staggerIndex={2}
+        />
+      </div>
     </ScrollableView>
   );
 }

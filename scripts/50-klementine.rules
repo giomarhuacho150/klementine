@@ -1,4 +1,4 @@
-// Permite a usuarios locales activos de los grupos wheel (Arch/CachyOS/Fedora)
+// Permite a usuarios locales activos de los grupos wheel en distros compatibles
 // o sudo (Ubuntu/Debian/Linux Mint) ejecutar únicamente /usr/local/bin/klementine-helper
 // sin pedir contraseña en cada ajuste de energía, ventiladores o batería.
 polkit.addRule(function(action, subject) {

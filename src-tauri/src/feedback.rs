@@ -221,7 +221,7 @@ mod tests {
             category: "Sugerencia".to_string(),
             message: "Me gustaría poder exportar el diagnóstico en JSON.".to_string(),
             reply_email: Some("usuario@ejemplo.org".to_string()),
-            diagnostics: Some("Distro: CachyOS\nKernel: 6.12".to_string()),
+            diagnostics: Some("Distro: Linux\nKernel: 6.12".to_string()),
             botcheck: false,
         }
     }

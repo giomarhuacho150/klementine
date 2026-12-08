@@ -151,9 +151,7 @@ pub fn read_dmi_identity() -> (String, String, String) {
     let vendor = raw_vendor.clone().unwrap_or_else(|| "Linux".to_string());
 
     let model_name = if let Some(ref prod) = raw_product {
-        if prod.starts_with("Nitro ANV15") {
-            "Acer Nitro V15".to_string()
-        } else if let Some(ref fam) = raw_family {
+        if let Some(ref fam) = raw_family {
             let normalized = fam.replace("V 15", "V15").replace("V 16", "V16");
             if let Some(ref v) = raw_vendor {
                 if !normalized.to_ascii_lowercase().starts_with(&v.to_ascii_lowercase()) {
@@ -176,7 +174,7 @@ pub fn read_dmi_identity() -> (String, String, String) {
     } else {
         raw_family
             .or_else(|| raw_board.clone())
-            .unwrap_or_else(|| format!("{} Host", read_distro_name()))
+            .unwrap_or_else(|| "Equipo Linux".to_string())
     };
 
     let board_name = raw_board

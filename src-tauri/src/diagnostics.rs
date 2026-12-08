@@ -573,6 +573,34 @@ fn format_vram_mb(mb: u32) -> String {
     }
 }
 
+/// Procesos esenciales del compositor del escritorio o de la propia app Klementine
+/// que nunca deben recomendarse cerrar ni penalizar la GPU cuando solo ocupan VRAM mínima en reposo.
+pub fn is_essential_compositor_or_self_process(name: &str) -> bool {
+    let base = name
+        .trim()
+        .rsplit('/')
+        .next()
+        .unwrap_or(name.trim())
+        .to_ascii_lowercase();
+
+    matches!(
+        base.as_str(),
+        "kwin_wayland"
+            | "kwin_x11"
+            | "plasmashell"
+            | "xorg"
+            | "xorg.wrap"
+            | "xwayland"
+            | "gnome-shell"
+            | "mutter"
+            | "hyprland"
+            | "sway"
+            | "klementine"
+            | "webkitwebprocess"
+            | "webkitgpuprocess"
+    )
+}
+
 fn format_fan_mode(mode: FanModeId, pct: [u8; 2]) -> String {
     match mode {
         FanModeId::Auto => "Auto".to_string(),
@@ -758,10 +786,10 @@ pub fn evaluate_diagnostic_snapshot(snap: &DiagnosticRawSnapshot) -> DeepDiagnos
 
     let throttle_note = if snap.throttle_counters_available {
         if snap.throttle_count_end == 0 {
-            format!("Margen {}°C · 0 recortes térmicos en sesión", margin_round)
+            format!("Margen {}°C · Sin recortes térmicos", margin_round)
         } else {
             format!(
-                "Margen {}°C · {} eventos históricos de throttling",
+                "Margen {}°C · {} recortes térmicos registrados",
                 margin_round, snap.throttle_count_end
             )
         }
@@ -1149,12 +1177,15 @@ pub fn evaluate_diagnostic_snapshot(snap: &DiagnosticRawSnapshot) -> DeepDiagnos
     };
 
     let ram_detail = match &snap.psi {
-        Some(p) => format!(
-            "{:.1} GB libres · PSI {:.1}%",
-            snap.meminfo.ram_available_gb(),
-            p.some_avg10
+        Some(p) if p.some_avg10 >= 5.0 => format!(
+            "{:.1} GB libres · Presión alta",
+            snap.meminfo.ram_available_gb()
         ),
-        None => format!("{:.1} GB libres", snap.meminfo.ram_available_gb()),
+        Some(_) => format!(
+            "{:.1} GB libres · Uso normal",
+            snap.meminfo.ram_available_gb()
+        ),
+        None => format!("{:.1} GB libres · Uso normal", snap.meminfo.ram_available_gb()),
     };
 
     findings.push(DiagnosticFinding {
@@ -1267,68 +1298,126 @@ pub fn evaluate_diagnostic_snapshot(snap: &DiagnosticRawSnapshot) -> DeepDiagnos
         gpu_area_status = "Integrada".to_string();
     } else if gpu.dgpu_suspended {
         gpu_severity = FindingSeverity::Optimal;
-        gpu_title = "GPU dedicada en reposo óptimo (D3cold)".to_string();
-        gpu_badge = "Reposo D3cold · 0.0 W".to_string();
-        gpu_explanation = "La gráfica dedicada está apagada eléctricamente mientras el escritorio usa la integrada. Comportamiento ideal para autonomía, silencio y temperaturas bajas.".to_string();
+        gpu_title = "Gráfica dedicada en reposo".to_string();
+        gpu_badge = "En reposo · 0.0 W".to_string();
+        gpu_explanation = "La gráfica dedicada está apagada mientras el escritorio usa la integrada. Comportamiento ideal para ahorrar batería, reducir ruido y mantener temperaturas bajas.".to_string();
         gpu_detail = "Ahorro energético óptimo".to_string();
-        gpu_area_status = "D3cold · 0 W".to_string();
+        gpu_area_status = "En reposo · 0 W".to_string();
     } else if gpu.usage_pct < 5.0 {
-        // Despierta en espera (con o sin culpable identificado)
-        gpu_score -= if is_hybrid { 28 } else { 10 };
-        if gpu.power_w >= 12.0 {
-            gpu_score -= 10;
-        }
-        gpu_severity = if is_hybrid {
-            FindingSeverity::Improvable
-        } else {
-            FindingSeverity::Optimal
-        };
+        let low_idle_load = gpu.usage_pct <= 2.0;
+        let total_vram_mb: u32 = gpu.active_apps.iter().map(|a| a.vram_mb).sum();
+        let essential_only_minimal = low_idle_load
+            && total_vram_mb <= 64
+            && !gpu.active_apps.is_empty()
+            && gpu
+                .active_apps
+                .iter()
+                .all(|app| is_essential_compositor_or_self_process(&app.name));
 
-        let top_culprit = gpu.active_apps.first();
-        gpu_badge = format!(
-            "Despierta · {}% uso · {:.1} W",
-            gpu.usage_pct.round() as u32,
-            gpu.power_w
-        );
-        gpu_area_status = if let Some(culprit) = top_culprit {
-            format!("Activa · {}", culprit.name)
-        } else {
-            format!("En espera · {:.0} W", gpu.power_w)
-        };
+        // Filtrar procesos esenciales del compositor y de Klementine con huella mínima (<= 64 MiB y <= 2% uso)
+        let significant_apps: Vec<&GpuAppProcess> = gpu
+            .active_apps
+            .iter()
+            .filter(|app| {
+                !(low_idle_load
+                    && app.vram_mb <= 64
+                    && is_essential_compositor_or_self_process(&app.name))
+            })
+            .collect();
 
-        if let Some(culprit) = top_culprit {
-            let extra_count = gpu.active_apps.len().saturating_sub(1);
-            let extra_text = if extra_count > 0 {
-                format!(
-                    " (+{} {} más)",
-                    extra_count,
-                    if extra_count == 1 { "proceso" } else { "procesos" }
-                )
-            } else {
-                String::new()
-            };
-            gpu_title = format!("GPU despierta en espera por {}", culprit.name);
-            gpu_explanation = format!(
-                "La GPU dedicada está activa casi sin carga ({}% uso, {:.1} W), retenida principalmente por {} ({} VRAM){extra_text}. Cerrar esa app o moverla a la integrada permitirá volver a reposo D3cold.",
+        if essential_only_minimal {
+            // dGPU libre de carga real: solo huella mínima del compositor o de la interfaz
+            gpu_severity = FindingSeverity::Optimal;
+            gpu_title = "GPU dedicada libre de carga".to_string();
+            gpu_badge = format!(
+                "Espera limpia · {}% uso · {:.1} W",
                 gpu.usage_pct.round() as u32,
-                gpu.power_w,
-                culprit.name,
-                format_vram_mb(culprit.vram_mb)
-            );
-            gpu_detail = format!(
-                "Culpable principal: {} · {}",
-                culprit.name,
-                format_vram_mb(culprit.vram_mb)
-            );
-        } else {
-            gpu_title = "GPU dedicada despierta en espera".to_string();
-            gpu_explanation = format!(
-                "La GPU dedicada consume {:.1} W con menos del 5% de uso y sin procesos 3D listados. Un monitor externo conectado al HDMI/USB-C dedicado o un servicio en segundo plano puede estar impidiendo el reposo D3cold.",
                 gpu.power_w
             );
-            gpu_detail = format!("Temperatura GPU {}°C", gpu.temp_c.round() as i32);
+            gpu_area_status = "Espera limpia".to_string();
+            gpu_explanation = format!(
+                "La GPU dedicada está al {}% de uso sin aplicaciones 3D activas (solo {} de VRAM reservados por el entorno gráfico). No requiere ninguna acción.",
+                gpu.usage_pct.round() as u32,
+                format_vram_mb(total_vram_mb)
+            );
+            gpu_detail = format!(
+                "Espera limpia del compositor · {}",
+                format_vram_mb(total_vram_mb)
+            );
+        } else {
+            // Despierta en espera (con o sin culpable real identificado)
+            gpu_score -= if is_hybrid { 28 } else { 10 };
+            if gpu.power_w >= 12.0 {
+                gpu_score -= 10;
+            }
+            gpu_severity = if is_hybrid {
+                FindingSeverity::Improvable
+            } else {
+                FindingSeverity::Optimal
+            };
+
+            let top_culprit = significant_apps.first().copied();
+            gpu_badge = format!(
+                "Despierta · {}% uso · {:.1} W",
+                gpu.usage_pct.round() as u32,
+                gpu.power_w
+            );
+            gpu_area_status = if let Some(culprit) = top_culprit {
+                format!("Activa · {}", culprit.name)
+            } else {
+                format!("En espera · {:.0} W", gpu.power_w)
+            };
+
+            if let Some(culprit) = top_culprit {
+                let extra_count = significant_apps.len().saturating_sub(1);
+                let extra_text = if extra_count > 0 {
+                    format!(
+                        " (+{} {} más)",
+                        extra_count,
+                        if extra_count == 1 { "proceso" } else { "procesos" }
+                    )
+                } else {
+                    String::new()
+                };
+                let is_essential = is_essential_compositor_or_self_process(&culprit.name);
+                gpu_title = format!("GPU despierta en espera por {}", culprit.name);
+                gpu_explanation = if is_essential {
+                    format!(
+                        "La GPU dedicada está activa casi sin carga ({}% uso, {:.1} W), con {} usando {} de VRAM{extra_text}. Comprueba si un monitor externo o la aceleración gráfica del escritorio impide entrar en reposo D3cold.",
+                        gpu.usage_pct.round() as u32,
+                        gpu.power_w,
+                        culprit.name,
+                        format_vram_mb(culprit.vram_mb)
+                    )
+                } else {
+                    format!(
+                        "La GPU dedicada está activa casi sin carga ({}% uso, {:.1} W), retenida principalmente por {} ({} VRAM){extra_text}. Cerrar esa app o moverla a la integrada permitirá volver a reposo D3cold.",
+                        gpu.usage_pct.round() as u32,
+                        gpu.power_w,
+                        culprit.name,
+                        format_vram_mb(culprit.vram_mb)
+                    )
+                };
+                gpu_detail = format!(
+                    "{}: {} · {}",
+                    if is_essential {
+                        "Proceso gráfico activo"
+                    } else {
+                        "Culpable principal"
+                    },
+                    culprit.name,
+                    format_vram_mb(culprit.vram_mb)
+                );
+            } else {
+                gpu_title = "GPU dedicada despierta en espera".to_string();
+                gpu_explanation = format!(
+                    "La GPU dedicada consume {:.1} W con menos del 5% de uso y sin procesos 3D listados. Un monitor externo conectado al HDMI/USB-C dedicado o un servicio en segundo plano puede estar impidiendo el reposo D3cold.",
+                    gpu.power_w
+                );
+                gpu_detail = format!("Temperatura GPU {}°C", gpu.temp_c.round() as i32);
+            }
+            gpu_action = Some((DiagnosticActionId::OpenGpuView, "Ver procesos en GPU →"));
         }
-        gpu_action = Some((DiagnosticActionId::OpenGpuView, "Ver procesos en GPU →"));
     } else {
         // Bajo carga 3D activa
         if gpu.temp_c >= 86.0 {
@@ -1467,33 +1556,24 @@ pub fn evaluate_diagnostic_snapshot(snap: &DiagnosticRawSnapshot) -> DeepDiagnos
 
     let overall_label = score_to_overall_label(overall_score).to_string();
 
-    // Deterministic plain-language executive summary
+    // Deterministic concise executive summary (sin repetir los detalles de cada tarjeta inferior)
     let executive_summary = if critical_count > 0 {
-        let top_issue = findings
-            .first()
-            .map(|f| f.title.as_str())
-            .unwrap_or("un punto crítico");
         format!(
-            "Se detectaron {critical_count} {} prioritaria{} (principalmente: {top_issue}). Aplica los ajustes sugeridos abajo para recuperar estabilidad y margen térmico.",
+            "{critical_count} {} prioritaria{} detectada{}. Aplica los ajustes recomendados abajo.",
             if critical_count == 1 { "alerta" } else { "alertas" },
+            if critical_count == 1 { "" } else { "s" },
             if critical_count == 1 { "" } else { "s" }
         )
     } else if improvable_count > 0 {
-        let top_tip = findings
-            .first()
-            .map(|f| f.title.as_str())
-            .unwrap_or("pequeños ajustes");
         format!(
-            "El equipo trabaja de forma estable, con {improvable_count} {} fácil{} de optimizar ({top_tip}) para ganar silencio, frescura o vida útil.",
-            if improvable_count == 1 { "punto" } else { "puntos" },
-            if improvable_count == 1 { "" } else { "es" }
+            "Equipo estable con {improvable_count} {} de optimización disponible{} abajo.",
+            if improvable_count == 1 { "ajuste" } else { "ajustes" },
+            if improvable_count == 1 { "" } else { "s" }
         )
     } else {
         format!(
-            "Tu {} está perfectamente equilibrado tras {} muestras consecutivas: temperaturas frescas ({}°C), ventilación coherente, memoria holgada y gráficos eficientes.",
-            snap.model_name,
-            snap.sample_count,
-            cpu_temp_round
+            "Tu {} está en estado óptimo en las 5 áreas analizadas.",
+            snap.model_name
         )
     };
 
@@ -1727,8 +1807,8 @@ mod tests {
 
     fn baseline_optimal_snapshot() -> DiagnosticRawSnapshot {
         DiagnosticRawSnapshot {
-            model_name: "Acer Nitro V15".to_string(),
-            distro_name: "CachyOS".to_string(),
+            model_name: "Equipo Linux".to_string(),
+            distro_name: "Linux".to_string(),
             kernel_version: "6.12.0".to_string(),
             cpu_temps_c: vec![47.0, 48.0, 47.5],
             cpu_critical_c: 100.0,
@@ -1905,6 +1985,7 @@ full avg10=1.20 avg60=0.40 avg300=0.10 total=4567
             .expect("gpu finding");
         assert_eq!(gpu_finding.severity, FindingSeverity::Improvable);
         assert!(gpu_finding.title.contains("WebKitWebProcess"));
+        assert!(!gpu_finding.explanation.contains("Cerrar esa app"));
         assert_eq!(gpu_finding.action_id, Some(DiagnosticActionId::OpenGpuView));
 
         let bat_finding = report
@@ -1913,6 +1994,88 @@ full avg10=1.20 avg60=0.40 avg300=0.10 total=4567
             .find(|f| f.id == "battery")
             .expect("battery finding");
         assert_eq!(bat_finding.action_id, Some(DiagnosticActionId::EnableBattery80));
+    }
+
+    #[test]
+    fn ignores_compositor_and_klementine_minimal_vram_and_scores_100() {
+        let mut snap = baseline_optimal_snapshot();
+        snap.gpu.dgpu_suspended = false;
+        snap.gpu.usage_pct = 0.0;
+        snap.gpu.power_w = 5.2;
+        snap.gpu.temp_c = 41.0;
+        snap.gpu.active_apps = vec![
+            GpuAppProcess {
+                pid: 1001,
+                name: "/usr/bin/kwin_wayland".to_string(),
+                vram_mb: 24,
+                kind: "graphics".to_string(),
+            },
+            GpuAppProcess {
+                pid: 1002,
+                name: "klementine".to_string(),
+                vram_mb: 12,
+                kind: "graphics".to_string(),
+            },
+            GpuAppProcess {
+                pid: 1003,
+                name: "WebKitGPUProcess".to_string(),
+                vram_mb: 8,
+                kind: "graphics".to_string(),
+            },
+        ];
+
+        let report = evaluate_diagnostic_snapshot(&snap);
+        assert_eq!(report.overall_score, 100);
+        assert_eq!(report.overall_label, "Óptimo");
+
+        let gpu_area = report
+            .area_scores
+            .iter()
+            .find(|a| a.id == "gpu")
+            .expect("gpu area score");
+        assert_eq!(gpu_area.score, 100);
+
+        let gpu_finding = report
+            .findings
+            .iter()
+            .find(|f| f.id == "gpu")
+            .expect("gpu finding");
+        assert_eq!(gpu_finding.severity, FindingSeverity::Optimal);
+        assert!(!gpu_finding.explanation.contains("Cerrar esa app"));
+        assert!(gpu_finding.action_id.is_none());
+    }
+
+    #[test]
+    fn filters_minimal_compositor_to_identify_real_gpu_culprit() {
+        let mut snap = baseline_optimal_snapshot();
+        snap.gpu.dgpu_suspended = false;
+        snap.gpu.usage_pct = 1.0;
+        snap.gpu.power_w = 10.5;
+        snap.gpu.temp_c = 45.0;
+        snap.gpu.active_apps = vec![
+            GpuAppProcess {
+                pid: 1001,
+                name: "kwin_wayland".to_string(),
+                vram_mb: 16,
+                kind: "graphics".to_string(),
+            },
+            GpuAppProcess {
+                pid: 2020,
+                name: "discord".to_string(),
+                vram_mb: 190,
+                kind: "graphics".to_string(),
+            },
+        ];
+
+        let report = evaluate_diagnostic_snapshot(&snap);
+        let gpu_finding = report
+            .findings
+            .iter()
+            .find(|f| f.id == "gpu")
+            .expect("gpu finding");
+        assert_eq!(gpu_finding.severity, FindingSeverity::Improvable);
+        assert!(gpu_finding.title.contains("discord"));
+        assert!(gpu_finding.explanation.contains("Cerrar esa app"));
     }
 
     #[test]

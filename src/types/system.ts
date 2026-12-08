@@ -242,7 +242,11 @@ export interface AppSettings {
   thermalAlertsEnabled: boolean;
 }
 
-export type SettingsSubTab = "Personalizar" | "Actualizaciones" | "Comunidad";
+export type SettingsSubTab =
+  | "Personalizar"
+  | "Componentes"
+  | "Actualizaciones"
+  | "Comunidad";
 
 export type UpdateStatus =
   | "update_available"
@@ -250,6 +254,8 @@ export type UpdateStatus =
   | "no_releases"
   | "offline"
   | "unavailable";
+
+export type InstallPackageKind = "app_image" | "deb" | "external";
 
 export interface UpdateCheckResult {
   currentVersion: string;
@@ -259,6 +265,73 @@ export interface UpdateCheckResult {
   notes: string | null;
   status: UpdateStatus;
   message: string;
+  installKind: InstallPackageKind;
+  downloadUrl: string | null;
+  assetName: string | null;
+  assetSize: number | null;
+  canAutoUpdate: boolean;
+}
+
+export interface UpdateProgressEvent {
+  stage: "downloading" | "installing" | "restarting" | "done" | "error" | string;
+  progress: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  message: string;
+}
+
+export interface UpdateInstallResult {
+  restarted: boolean;
+  requiresRestart: boolean;
+  installKind: InstallPackageKind;
+  message: string;
+}
+
+export type ComponentStatus = "installed" | "not_installed" | "action_required";
+
+export interface ComponentSubItem {
+  id: string;
+  label: string;
+  installed: boolean;
+  note: string;
+}
+
+export interface ComponentItem {
+  id: string;
+  name: string;
+  category: string;
+  status: ComponentStatus;
+  statusLabel: string;
+  summary: string;
+  detail: string;
+  actionLabel: string | null;
+  actionKind:
+    | "install_helper"
+    | "install_linuwu"
+    | "install_recorder"
+    | "install_curl"
+    | "open_url"
+    | string
+    | null;
+  actionUrl: string | null;
+  guidanceCommand: string | null;
+  subItems: ComponentSubItem[];
+}
+
+export interface ComponentsOverview {
+  distroName: string;
+  distroFamily: string;
+  packageManager: string | null;
+  hasFlatpak: boolean;
+  isAcerLaptop: boolean;
+  components: ComponentItem[];
+}
+
+export interface ComponentActionResult {
+  ok: boolean;
+  message: string;
+  overview: ComponentsOverview;
+  hardware: HardwareState;
 }
 
 export interface AutostartStatus {
@@ -337,4 +410,34 @@ export interface UserPreset {
   cpuCustomPct?: number;
   fanMode: FanModeId;
   fanSpeedPct: [number, number];
+}
+
+export type RecordingMode = "video" | "sound" | "mic" | "sound_mic" | "gif";
+
+export type RecordingPhase =
+  | "idle"
+  | "selecting"
+  | "recording"
+  | "paused"
+  | "converting";
+
+export type GsrBackend = "native" | "flatpak";
+
+export interface RecorderStatus {
+  phase: RecordingPhase;
+  mode: RecordingMode | null;
+  elapsedSecs: number;
+  outputPath: string | null;
+  lastSavedPath: string | null;
+  recordingsDir: string;
+  gsrBackend: GsrBackend | null;
+  hasFfmpeg: boolean;
+  hasSpectacle: boolean;
+}
+
+export interface RecorderFinishedEvent {
+  path: string;
+  dir: string;
+  isGif: boolean;
+  message: string;
 }

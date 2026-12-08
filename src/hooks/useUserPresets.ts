@@ -108,8 +108,10 @@ export function formatPresetSummary(preset: UserPreset): string {
       : preset.fanMode === "breeze"
         ? "Brisa 50%"
         : preset.fanMode === "turbo"
-          ? "Max Fan"
-          : `Fans ${preset.fanSpeedPct[0]}%/${preset.fanSpeedPct[1]}%`;
+          ? "Turbo 100%"
+          : preset.fanSpeedPct[0] === preset.fanSpeedPct[1]
+            ? `Ventiladores ${preset.fanSpeedPct[0]}%`
+            : `Ventiladores ${preset.fanSpeedPct[0]}%/${preset.fanSpeedPct[1]}%`;
 
   return `${cpuLabel} · ${fanLabel}`;
 }
@@ -167,6 +169,41 @@ export function useUserPresets() {
       console.error("No se pudieron guardar los presets de usuario:", err);
     }
   }, [presets]);
+
+  const createPreset = useCallback(
+    (input: {
+      name: string;
+      cpuMode: CpuLimitMode;
+      cpuCustomPct?: number;
+      fanMode: FanModeId;
+      fanSpeedPct: [number, number];
+    }): UserPreset | null => {
+      const name = input.name.trim().slice(0, 28);
+      if (!name) return null;
+
+      const created: UserPreset = {
+        id: `preset-${Date.now()}`,
+        name,
+        cpuMode: input.cpuMode,
+        cpuCustomPct:
+          input.cpuMode === "custom"
+            ? Math.max(50, Math.min(100, Math.round(input.cpuCustomPct ?? 85)))
+            : undefined,
+        fanMode: input.fanMode,
+        fanSpeedPct: sanitizeFanSpeeds(input.fanSpeedPct, input.fanMode),
+      };
+
+      let added = false;
+      setPresets((prev) => {
+        if (prev.length >= MAX_USER_PRESETS) return prev;
+        added = true;
+        return [...prev, created];
+      });
+
+      return added ? created : null;
+    },
+    [],
+  );
 
   const saveCurrentAsPreset = useCallback(
     (rawName: string, hardware: HardwareState): UserPreset | null => {
@@ -240,6 +277,7 @@ export function useUserPresets() {
   return {
     presets,
     canAddMore: presets.length < MAX_USER_PRESETS,
+    createPreset,
     saveCurrentAsPreset,
     overwritePresetWithCurrent,
     renamePreset,

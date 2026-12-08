@@ -1414,7 +1414,7 @@ fn is_linuwu_or_acer_hwmon(dir: &Path) -> bool {
 fn read_fans_rpm_from_hwmon_root(hwmon_root: &Path, prefer_acer_linuwu: bool) -> Vec<u32> {
     let dirs = sorted_hwmon_dirs_in(hwmon_root);
 
-    // 1. Prioridad intacta para Acer Nitro / linuwu_sense cuando está presente
+    // 1. Prioridad intacta para linuwu_sense cuando está presente
     if prefer_acer_linuwu {
         let mut acer_rpms = Vec::new();
         for dir in &dirs {

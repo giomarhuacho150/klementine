@@ -1,5 +1,5 @@
 #!/bin/sh
-# klementine-helper — Privileged sysfs writer for Klementine (Acer Nitro / Linux)
+# klementine-helper — Privileged sysfs writer for compatible Linux laptops
 # Executed exclusively via pkexec with strict subcommand and range validation.
 
 set -eu

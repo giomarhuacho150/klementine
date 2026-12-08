@@ -576,30 +576,31 @@ export function TipsView({
         </div>
 
         {/* BLOQUE SUPERIOR: Diagnóstico inteligente del equipo */}
-        <section className="flex shrink-0 flex-col gap-[clamp(0.9rem,1.55vh,1.35rem)]">
+        <section className="flex shrink-0 flex-col gap-4">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[clamp(12.5px,0.92vw,14px)] font-normal tracking-wide text-[var(--km-text-strong)]">
+            <h2 className="text-[14.5px] font-medium tracking-wide text-[var(--km-text-strong)]">
               Diagnóstico inteligente
             </h2>
-            <span className="font-mono-num text-[clamp(10.5px,0.78vw,12px)] text-[var(--km-text-faint)]">
-              {formattedLastRun && report
-                ? `Último análisis ${formattedLastRun} · ${report.sampleCount} muestras`
-                : `${metrics.productName} · CPU ${cpuTempC}°C · RAM ${ramPct}%`}
-            </span>
+            {formattedLastRun && report ? (
+              <span className="font-mono-num text-[13px] text-[var(--km-text-muted)]">
+                Último análisis {formattedLastRun}
+              </span>
+            ) : null}
           </div>
 
           {phase === "idle" ? (
             <SurfaceCard
               interactive
+              variant="control"
               staggerIndex={0}
-              className="flex flex-col justify-between gap-[clamp(1.2rem,2vh,1.8rem)] p-[clamp(1.35rem,2.15vw,2.2rem)]"
+              className="flex flex-col justify-between gap-5 p-[clamp(1.35rem,2.1vw,2.1rem)]"
             >
               <div className="flex flex-wrap items-center justify-between gap-6">
                 <div className="flex min-w-[260px] flex-1 flex-col gap-1.5">
-                  <h3 className="text-[clamp(15.5px,1.2vw,19px)] font-light text-[var(--km-text-heading)]">
+                  <h3 className="text-[clamp(17px,1.28vw,20px)] font-medium text-[var(--km-text-heading)]">
                     Auditoría local multi-muestra
                   </h3>
-                  <p className="max-w-[66ch] text-[clamp(11.75px,0.86vw,13.5px)] leading-relaxed text-[var(--km-text-muted)]">
+                  <p className="max-w-[66ch] text-[14px] leading-relaxed text-[var(--km-text-secondary)]">
                     Analiza térmica, ventilación, batería, memoria y GPU dedicada en 3 lecturas locales.
                   </p>
                 </div>
@@ -607,13 +608,13 @@ export function TipsView({
                 <button
                   type="button"
                   onClick={() => void runDeepDiagnostic()}
-                  className="matte-surface matte-surface-interactive matte-press shrink-0 cursor-pointer rounded-full bg-[var(--km-accent)] px-5 py-2.5 text-[clamp(12px,0.88vw,13.5px)] font-medium text-[var(--km-accent-fg)] hover:bg-[var(--km-accent-hover)]"
+                  className="matte-surface matte-surface-interactive matte-press shrink-0 cursor-pointer rounded-full bg-[var(--km-accent)] px-6 py-3 text-[14px] font-medium text-[var(--km-accent-fg)] hover:bg-[var(--km-accent-hover)]"
                 >
                   Ejecutar diagnóstico
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-[clamp(0.75rem,1.1vw,1.15rem)] xl:grid-cols-6">
+              <div className="grid grid-cols-3 gap-3 xl:grid-cols-6">
                 {[
                   { label: "CPU", value: `${cpuTempC}°C · ${cpuModeLabel}` },
                   { label: "Ventiladores", value: fanModeLabel },
@@ -630,7 +631,7 @@ export function TipsView({
                     label: "GPU",
                     value: hasHybridGpu
                       ? dgpuSuspended
-                        ? "Reposo D3cold"
+                        ? "En reposo"
                         : "Activa"
                       : "Integrada",
                   },
@@ -639,10 +640,10 @@ export function TipsView({
                     key={item.label}
                     className="flex flex-col gap-1.5 rounded-[18px] bg-[var(--km-surface-subtle)] px-4 py-3 transition-colors duration-300"
                   >
-                    <span className="text-[clamp(10px,0.74vw,11.25px)] text-[var(--km-text-muted)]">
+                    <span className="text-[13px] text-[var(--km-text-muted)]">
                       {item.label}
                     </span>
-                    <span className="font-mono-num truncate text-[clamp(11.5px,0.86vw,13.25px)] text-[var(--km-text-primary)]">
+                    <span className="font-mono-num truncate text-[13.5px] font-medium text-[var(--km-text-primary)]">
                       {item.value}
                     </span>
                   </div>
@@ -650,16 +651,19 @@ export function TipsView({
               </div>
             </SurfaceCard>
           ) : phase === "running" ? (
-            <SurfaceCard className="flex flex-col gap-5 p-[clamp(1.45rem,2.2vw,2.2rem)]">
+            <SurfaceCard
+              variant="control"
+              className="flex flex-col gap-5 p-[clamp(1.45rem,2.2vw,2.2rem)]"
+            >
               <div className="flex items-center gap-[clamp(1.1rem,1.8vw,1.8rem)]">
                 <ScoreRing score={0} scanning scanProgress={progressPct} />
 
                 <div className="flex min-w-0 flex-1 flex-col gap-3">
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-[clamp(14.5px,1.1vw,17.5px)] font-normal text-[var(--km-text-heading)]">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[clamp(16px,1.15vw,18.5px)] font-medium text-[var(--km-text-heading)]">
                       Ejecutando diagnóstico profundo…
                     </span>
-                    <span className="text-[clamp(11.75px,0.86vw,13.5px)] text-[var(--km-text-muted)]">
+                    <span className="text-[14px] text-[var(--km-text-secondary)]">
                       {progressLabel}
                     </span>
                   </div>
@@ -675,10 +679,10 @@ export function TipsView({
                   return (
                     <div
                       key={step.id}
-                      className={`flex items-center gap-2.5 rounded-[18px] px-3.5 py-2.5 transition-colors duration-300 ${
+                      className={`flex items-center gap-2.5 rounded-[18px] px-4 py-3 transition-colors duration-300 ${
                         isCurrent || isDone
                           ? "bg-[var(--km-surface-elevated)] text-[var(--km-text-primary)]"
-                          : "bg-[var(--km-surface-subtle)] text-[var(--km-text-faint)]"
+                          : "bg-[var(--km-surface-subtle)] text-[var(--km-text-muted)]"
                       }`}
                     >
                       <span className="relative flex h-2 w-2 shrink-0 items-center justify-center">
@@ -696,7 +700,7 @@ export function TipsView({
                           }`}
                         />
                       </span>
-                      <span className="truncate text-[clamp(11px,0.82vw,12.5px)]">
+                      <span className="truncate text-[13.5px]">
                         {step.id + 1}. {step.short}
                       </span>
                     </div>
@@ -705,12 +709,13 @@ export function TipsView({
               </div>
             </SurfaceCard>
           ) : report ? (
-            <div className="flex flex-col gap-[clamp(0.95rem,1.5vh,1.3rem)]">
+            <div className="flex flex-col gap-4">
               {/* Tarjeta ejecutiva: Anillo 0-100 + resumen + botones + 5 barras por área */}
               <SurfaceCard
                 interactive
+                variant="control"
                 staggerIndex={0}
-                className="flex flex-col gap-[clamp(1.15rem,1.8vh,1.65rem)] p-[clamp(1.3rem,2vw,2rem)]"
+                className="flex flex-col gap-5 p-[clamp(1.3rem,2vw,2rem)]"
               >
                 <div className="flex flex-wrap items-center justify-between gap-5">
                   <div className="flex min-w-[280px] flex-1 items-center gap-[clamp(1.1rem,1.7vw,1.75rem)]">
@@ -723,7 +728,7 @@ export function TipsView({
                       <div className="flex flex-wrap items-center gap-2.5">
                         <PillCapsule
                           elevated
-                          className="flex shrink-0 items-center gap-2 px-3.5 py-1 text-[clamp(11.5px,0.86vw,13px)] font-medium text-[var(--km-text-heading)]"
+                          className="flex shrink-0 items-center gap-2 px-3.5 py-1 text-[13.5px] font-medium text-[var(--km-text-heading)]"
                         >
                           <SeverityDot
                             severity={
@@ -736,14 +741,14 @@ export function TipsView({
                           />
                           <span>{report.overallLabel}</span>
                         </PillCapsule>
-                        <span className="font-mono-num text-[clamp(10.75px,0.78vw,12px)] text-[var(--km-text-muted)]">
+                        <span className="font-mono-num text-[13px] text-[var(--km-text-secondary)]">
                           {optimalCount} óptimos
                           {improvableCount > 0 ? ` · ${improvableCount} mejorables` : ""}
                           {criticalCount > 0 ? ` · ${criticalCount} críticos` : ""}
                         </span>
                       </div>
 
-                      <p className="max-w-[74ch] text-[clamp(12px,0.88vw,13.75px)] leading-relaxed text-[var(--km-text-secondary)]">
+                      <p className="max-w-[74ch] text-[14px] leading-relaxed text-[var(--km-text-secondary)]">
                         {report.executiveSummary}
                       </p>
                     </div>
@@ -753,7 +758,7 @@ export function TipsView({
                     <button
                       type="button"
                       onClick={() => void handleCopyReport()}
-                      className={`matte-surface matte-surface-interactive matte-press cursor-pointer rounded-full px-4 py-2 text-[clamp(11.5px,0.85vw,13px)] ${
+                      className={`matte-surface matte-surface-interactive matte-press cursor-pointer rounded-full px-4 py-2.5 text-[13.5px] ${
                         copied
                           ? "bg-[var(--km-accent)] font-medium text-[var(--km-accent-fg)]"
                           : "bg-[var(--km-surface-elevated)] font-normal text-[var(--km-text-strong)] hover:bg-[var(--km-surface-hover)] hover:text-[var(--km-text-primary)]"
@@ -765,7 +770,7 @@ export function TipsView({
                     <button
                       type="button"
                       onClick={() => void runDeepDiagnostic()}
-                      className="matte-surface matte-surface-interactive matte-press cursor-pointer rounded-full bg-[var(--km-accent)] px-4 py-2 text-[clamp(11.5px,0.85vw,13px)] font-medium text-[var(--km-accent-fg)] hover:bg-[var(--km-accent-hover)]"
+                      className="matte-surface matte-surface-interactive matte-press cursor-pointer rounded-full bg-[var(--km-accent)] px-5 py-2.5 text-[13.5px] font-medium text-[var(--km-accent-fg)] hover:bg-[var(--km-accent-hover)]"
                     >
                       Volver a analizar
                     </button>
@@ -775,7 +780,7 @@ export function TipsView({
                 {/* 5 barras compactas por área */}
                 <div
                   style={{ borderTop: "1px solid var(--km-divider)" }}
-                  className="grid grid-cols-2 gap-[clamp(0.7rem,1.05vw,1.1rem)] pt-4 md:grid-cols-3 lg:grid-cols-5"
+                  className="grid grid-cols-2 gap-3 pt-4 md:grid-cols-3 lg:grid-cols-5"
                 >
                   {report.areaScores.map((area) => (
                     <div
@@ -783,17 +788,17 @@ export function TipsView({
                       className="flex flex-col gap-2 rounded-[18px] bg-[var(--km-surface-subtle)] px-3.5 py-3 transition-colors duration-300"
                     >
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="truncate text-[clamp(11px,0.8vw,12.5px)] font-normal text-[var(--km-text-strong)]">
+                        <span className="truncate text-[13px] font-medium text-[var(--km-text-primary)]">
                           {area.label}
                         </span>
-                        <span className="font-mono-num shrink-0 text-[clamp(11.5px,0.84vw,13px)] font-medium text-[var(--km-text-primary)]">
+                        <span className="font-mono-num shrink-0 text-[14px] font-medium text-[var(--km-text-heading)]">
                           {area.score}
                         </span>
                       </div>
                       <MatteProgressBar value={area.score} size="sm" />
                       <span
                         title={area.status}
-                        className="font-mono-num truncate text-[clamp(10px,0.73vw,11px)] text-[var(--km-text-faint)]"
+                        className="font-mono-num truncate text-[12.5px] text-[var(--km-text-muted)]"
                       >
                         {area.status}
                       </span>
@@ -803,7 +808,7 @@ export function TipsView({
               </SurfaceCard>
 
               {/* Tarjetas de hallazgos ordenados por prioridad */}
-              <div className="grid grid-cols-2 gap-[clamp(1rem,1.5vw,1.5rem)] xl:grid-cols-3">
+              <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
                 {report.findings.map((finding, idx) => {
                   const actionId = finding.actionId;
                   const showAction =
@@ -824,38 +829,38 @@ export function TipsView({
                       <div className="flex flex-col gap-2">
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex min-w-0 flex-col gap-0.5">
-                            <span className="text-[clamp(10px,0.72vw,11px)] tracking-wide text-[var(--km-text-faint)] uppercase">
+                            <span className="text-[12px] tracking-wide text-[var(--km-text-muted)] uppercase">
                               {finding.area}
                             </span>
-                            <span className="text-[clamp(13px,0.96vw,14.75px)] leading-snug font-normal text-[var(--km-text-primary)]">
+                            <span className="text-[15px] leading-snug font-medium text-[var(--km-text-heading)]">
                               {finding.title}
                             </span>
                           </div>
                           <PillCapsule
                             elevated
-                            className="flex shrink-0 items-center gap-1.5 px-2.5 py-0.5 text-[clamp(10px,0.75vw,11.5px)] text-[var(--km-text-secondary)]"
+                            className="flex shrink-0 items-center gap-1.5 px-3 py-0.5 text-[12.5px] text-[var(--km-text-secondary)]"
                           >
                             <SeverityDot severity={finding.severity} />
                             <span>{severityLabel(finding.severity)}</span>
                           </PillCapsule>
                         </div>
 
-                        <span className="font-mono-num text-[clamp(11px,0.8vw,12.25px)] text-[var(--km-text-strong)]">
+                        <span className="font-mono-num text-[13px] font-medium text-[var(--km-text-strong)]">
                           {finding.metricBadge}
                         </span>
 
-                        <p className="text-[clamp(11.25px,0.83vw,12.75px)] leading-[1.52] text-[var(--km-text-muted)]">
+                        <p className="text-[13.5px] leading-relaxed text-[var(--km-text-secondary)]">
                           {finding.explanation}
                         </p>
                       </div>
 
                       <div
                         style={{ borderTop: "1px solid var(--km-divider)" }}
-                        className="flex items-center justify-between gap-2 pt-2.5"
+                        className="flex items-center justify-between gap-2 pt-3"
                       >
                         <span
                           title={finding.detailNote}
-                          className="truncate text-[clamp(10.5px,0.76vw,11.75px)] text-[var(--km-text-faint)]"
+                          className="truncate text-[13px] text-[var(--km-text-muted)]"
                         >
                           {finding.detailNote}
                         </span>
@@ -865,7 +870,7 @@ export function TipsView({
                             type="button"
                             disabled={isBusy || (isApplied && !isNav)}
                             onClick={() => void handleFindingAction(finding)}
-                            className={`matte-surface matte-surface-interactive matte-press shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[clamp(11px,0.82vw,12.5px)] disabled:cursor-not-allowed disabled:opacity-55 ${
+                            className={`matte-surface matte-surface-interactive matte-press shrink-0 cursor-pointer rounded-full px-4 py-1.5 text-[13px] disabled:cursor-not-allowed disabled:opacity-55 ${
                               isNav || isApplied
                                 ? "bg-[var(--km-surface-elevated)] font-normal text-[var(--km-text-strong)] hover:bg-[var(--km-surface-hover)] hover:text-[var(--km-text-primary)]"
                                 : "bg-[var(--km-accent)] font-medium text-[var(--km-accent-fg)] hover:bg-[var(--km-accent-hover)]"
@@ -893,37 +898,37 @@ export function TipsView({
           className="shrink-0"
         />
 
-        {/* BLOQUE INFERIOR: Guía esencial con proporción equilibrada en 1080p */}
-        <section className="flex flex-1 flex-col gap-[clamp(0.9rem,1.5vh,1.35rem)] pb-2">
-          <h2 className="shrink-0 text-[clamp(13px,0.96vw,15px)] font-normal text-[var(--km-text-strong)]">
+        {/* BLOQUE INFERIOR: Guía esencial sin huecos vacíos en pantalla completa */}
+        <section className="flex shrink-0 flex-col gap-4 pb-2">
+          <h2 className="shrink-0 text-[15px] font-medium text-[var(--km-text-strong)]">
             Guía esencial
           </h2>
 
-          <div className="grid flex-1 grid-cols-2 gap-[clamp(1rem,1.65vw,1.65rem)] xl:grid-cols-4">
+          <div className="grid grid-cols-2 items-start gap-4 xl:grid-cols-4">
             {ESSENTIAL_GUIDES.map((guide, idx) => (
               <SurfaceCard
                 key={guide.id}
                 interactive
                 staggerIndex={idx + 1}
-                className="flex flex-col justify-between gap-4 p-[clamp(1.25rem,1.85vw,1.85rem)]"
+                className="flex flex-col gap-3.5 p-[clamp(1.25rem,1.8vw,1.8rem)]"
               >
                 <div className="flex flex-col gap-2">
-                  <span className="font-mono-num w-fit rounded-full bg-[var(--km-surface-subtle)] px-2.5 py-0.5 text-[clamp(9.5px,0.72vw,10.75px)] tracking-wide text-[var(--km-text-muted)] uppercase">
+                  <span className="font-mono-num w-fit rounded-full bg-[var(--km-surface-subtle)] px-3 py-0.5 text-[12px] tracking-wide text-[var(--km-text-secondary)] uppercase">
                     {guide.tag}
                   </span>
-                  <h3 className="text-[clamp(13.5px,1vw,15.5px)] leading-snug font-normal text-[var(--km-text-primary)]">
+                  <h3 className="text-[15px] leading-snug font-medium text-[var(--km-text-heading)]">
                     {guide.title}
                   </h3>
-                  <p className="text-[clamp(11.5px,0.84vw,13px)] leading-[1.52] text-[var(--km-text-muted)]">
+                  <p className="text-[13.5px] leading-relaxed text-[var(--km-text-secondary)]">
                     {guide.body}
                   </p>
                 </div>
 
                 <div
                   style={{ borderTop: "1px solid var(--km-divider)" }}
-                  className="pt-2.5"
+                  className="pt-3"
                 >
-                  <span className="font-mono-num block truncate text-[clamp(10px,0.74vw,11.25px)] text-[var(--km-text-faint)]">
+                  <span className="font-mono-num block truncate text-[13px] text-[var(--km-text-muted)]">
                     {guide.footnote}
                   </span>
                 </div>

@@ -1,13 +1,19 @@
 mod autostart;
+mod components;
 mod diagnostics;
 mod feedback;
 mod hardware;
 mod metrics;
 mod profile;
+mod recorder;
 mod updater;
 mod wallpapers;
 
 use autostart::{get_autostart_status, set_autostart};
+use components::{
+    get_components_status, install_hardware_helper, install_linuwu_sense,
+    install_screen_recorder_stack, install_system_curl,
+};
 use diagnostics::run_deep_diagnostic;
 use feedback::submit_feedback;
 use hardware::{
@@ -16,6 +22,11 @@ use hardware::{
 };
 use metrics::{get_system_metrics, MetricsState};
 use profile::{get_system_diagnostics, get_system_profile, open_external_url};
+use recorder::{
+    get_recorder_capabilities, get_recorder_status, launch_spectacle, open_recording_file,
+    open_recordings_folder, start_screen_recording, stop_screen_recording, toggle_pause_recording,
+    RecorderState,
+};
 use serde::Serialize;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,13 +34,13 @@ use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Size, State};
-use updater::check_for_updates;
+use updater::{check_for_updates, install_app_update, restart_application};
 use wallpapers::{extract_image_dominant_color, list_local_images};
 
 const TRAY_ID: &str = "klementine-tray";
-const MINI_PILL_MIN_WIDTH: f64 = 320.0;
+const MINI_PILL_MIN_WIDTH: f64 = 360.0;
 const MINI_PILL_MIN_HEIGHT: f64 = 48.0;
-const MINI_PILL_WIDTH: f64 = 470.0;
+const MINI_PILL_WIDTH: f64 = 520.0;
 const MINI_PILL_HEIGHT: f64 = 56.0;
 const NORMAL_MIN_WIDTH: f64 = 1020.0;
 const NORMAL_MIN_HEIGHT: f64 = 600.0;
@@ -162,6 +173,7 @@ fn apply_mini_pill_mode(app: &AppHandle, enabled: bool) -> Result<bool, String> 
             MINI_PILL_MIN_WIDTH,
             MINI_PILL_MIN_HEIGHT,
         ))));
+        let _ = window.set_maximizable(false);
         let _ = window.set_max_size(Some(Size::Logical(LogicalSize::new(
             MINI_PILL_WIDTH,
             MINI_PILL_HEIGHT,
@@ -197,6 +209,7 @@ fn apply_mini_pill_mode(app: &AppHandle, enabled: bool) -> Result<bool, String> 
         state.window_visible.store(true, Ordering::Relaxed);
     } else {
         let _ = window.set_always_on_top(false);
+        let _ = window.set_maximizable(true);
         let _ = window.set_max_size(None::<Size>);
         let _ = window.set_resizable(true);
         let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(
@@ -309,6 +322,41 @@ fn set_background_behavior(
 #[tauri::command]
 fn set_mini_pill_mode(app: AppHandle, enabled: bool) -> Result<bool, String> {
     apply_mini_pill_mode(&app, enabled)
+}
+
+#[tauri::command]
+fn resize_mini_pill(app: AppHandle, width: f64, height: f64) -> Result<(), String> {
+    let state = app.state::<AppRuntimeState>();
+    if !state.mini_pill_mode.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Ventana principal no encontrada.".to_string())?;
+
+    let w = width.clamp(MINI_PILL_MIN_WIDTH, 760.0);
+    let h = height.clamp(MINI_PILL_MIN_HEIGHT, 420.0);
+
+    let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(w, h))));
+    let _ = window.set_max_size(Some(Size::Logical(LogicalSize::new(w, h))));
+    let _ = window.set_size(Size::Logical(LogicalSize::new(w, h)));
+
+    #[cfg(target_os = "linux")]
+    {
+        let win_clone = window.clone();
+        let wi = w as i32;
+        let hi = h as i32;
+        let _ = app.run_on_main_thread(move || {
+            use gtk::prelude::{GtkWindowExt, WidgetExt};
+            if let Ok(gtk_win) = win_clone.gtk_window() {
+                gtk_win.set_size_request(wi, hi);
+                gtk_win.set_default_size(wi, hi);
+                gtk_win.resize(wi, hi);
+            }
+        });
+    }
+
+    Ok(())
 }
 
 #[tauri::command]
@@ -603,12 +651,14 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(MetricsState::new())
+        .manage(RecorderState::new())
         .manage(AppRuntimeState::new(started_minimized))
         .setup(move |app| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_background_color(Some(tauri::window::Color(14, 14, 16, 255)));
                 if !started_minimized {
                     let _ = window.show();
+                    let _ = window.maximize();
                     let _ = window.set_focus();
                 }
             }
@@ -642,6 +692,13 @@ pub fn run() {
             get_system_diagnostics,
             run_deep_diagnostic,
             check_for_updates,
+            install_app_update,
+            restart_application,
+            get_components_status,
+            install_hardware_helper,
+            install_linuwu_sense,
+            install_screen_recorder_stack,
+            install_system_curl,
             open_external_url,
             submit_feedback,
             get_system_metrics,
@@ -658,8 +715,17 @@ pub fn run() {
             get_startup_state,
             set_background_behavior,
             set_mini_pill_mode,
+            resize_mini_pill,
             update_tray_status,
-            send_thermal_notification
+            send_thermal_notification,
+            get_recorder_status,
+            get_recorder_capabilities,
+            start_screen_recording,
+            toggle_pause_recording,
+            stop_screen_recording,
+            launch_spectacle,
+            open_recordings_folder,
+            open_recording_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running Klementine application");

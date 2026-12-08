@@ -1,316 +1,340 @@
 <!doctype html>
-<html lang="es" data-theme="carbon">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Klementine — Control de hardware minimalista para Linux</title>
-    <meta
-      name="description"
-      content="Centro de control nativo en Rust y Tauri v2 para portátiles Linux. Ventiladores, perfiles de CPU, telemetría GPU, límite de batería al 80% y diagnóstico local."
-    />
-    <meta name="theme-color" content="#080808" />
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%230b0b0b'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23f4f4f5' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23f4f4f5'/%3E%3C/svg%3E"
-    />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
-    <link rel="stylesheet" href="styles.css" />
-  </head>
-  <body>
-    <!-- Barra superior flotante igual a la TopBar de Klementine -->
-    <header class="topbar-wrap">
-      <nav class="topbar" aria-label="Navegación principal">
-        <a href="#inicio" class="topbar-brand">Klementine</a>
-
-        <div class="topbar-pill" role="navigation">
-          <a href="#inicio" class="pill-link is-active">Portada</a>
-          <a href="#vistas" class="pill-link">Vistas</a>
-          <a href="#funciones" class="pill-link">Funciones</a>
-          <a href="#instalar" class="pill-link">Instalar</a>
-          <a
-            href="https://github.com/giomarhuacho150/klementine"
-            class="pill-link"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            GitHub
-          </a>
+<html lang="es" data-theme="dark">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Klementine — Control nativo para portátiles Linux</title>
+        <meta
+            name="description"
+            content="Control de ventiladores, CPU, batería al 80%, grabador de pantalla por GPU y diagnóstico local en una app nativa para Linux hecha en Rust y Tauri v2."
+        />
+        <link rel="icon" type="image/png" href="assets/favicon.png" />
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link
+            href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Pacifico&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+            rel="stylesheet"
+        />
+        <link rel="stylesheet" href="styles.css" />
+    </head>
+    <body>
+        <div class="ambient-bg" aria-hidden="true">
+            <div class="ambient-orb orb-cyan"></div>
+            <div class="ambient-orb orb-citrus"></div>
+            <div class="ambient-grid"></div>
         </div>
 
-        <div class="topbar-right">
-          <div class="theme-switcher" role="group" aria-label="Apariencia">
-            <button type="button" class="theme-btn is-active" data-theme-set="carbon" title="Carbón mate" aria-pressed="true">Carbón</button>
-            <button type="button" class="theme-btn" data-theme-set="amber" title="Ámbar cálido" aria-pressed="false">Ámbar</button>
-            <button type="button" class="theme-btn" data-theme-set="light" title="Claro mate" aria-pressed="false">Claro</button>
-          </div>
-          <a href="#instalar" class="btn-mini">Descargar</a>
-        </div>
-      </nav>
-    </header>
+        <!-- Barra flotante centrada -->
+        <header class="nav-shell">
+            <nav class="nav-pill" aria-label="Navegación principal">
+                <a href="#inicio" class="nav-brand">
+                    <img src="assets/klementine-icon.png" alt="" width="24" height="24" class="nav-icon" />
+                    <span class="brand-script">Klementine</span>
+                </a>
 
-    <main id="inicio">
-      <!-- Hero limpio al estilo de la Portada -->
-      <section class="hero container">
-        <div class="hero-copy">
-          <div class="hero-meta mono">
-            <span class="live-dot" aria-hidden="true"></span>
-            <span id="version-label">v1.1.0</span>
-            <span class="sep">·</span>
-            <span>Linux · Rust + Tauri v2</span>
-            <span class="sep">·</span>
-            <span>Wayland &amp; X11</span>
-          </div>
+                <div class="nav-links">
+                    <a href="#interfaz">Interfaz</a>
+                    <a href="#funciones">Funciones</a>
+                    <a href="#instalar">Instalar</a>
+                    <a href="https://github.com/giomarhuacho150/klementine" target="_blank" rel="noopener noreferrer">
+                        GitHub
+                    </a>
+                </div>
 
-          <h1 class="hero-title">Klementine</h1>
-          <p class="hero-lead">
-            Centro de control de hardware minimalista para tu portátil Linux.
-            Ventiladores, perfiles de CPU, salud de batería y diagnóstico 100% local,
-            sin ruido visual ni ventanas ejecutándose como <code>root</code>.
-          </p>
-
-          <div class="hero-actions">
-            <a
-              id="btn-appimage"
-              class="btn btn-primary"
-              href="https://github.com/giomarhuacho150/klementine/releases/download/v1.1.0/Klementine_1.1.0_amd64.AppImage"
-            >
-              <span>Descargar .AppImage</span>
-              <span class="btn-tag mono" data-version-tag>v1.1.0</span>
-            </a>
-
-            <a
-              id="btn-deb"
-              class="btn btn-surface"
-              href="https://github.com/giomarhuacho150/klementine/releases/download/v1.1.0/Klementine_1.1.0_amd64.deb"
-            >
-              <span>Descargar .deb</span>
-              <span class="btn-tag mono" data-version-tag>v1.1.0</span>
-            </a>
-
-            <a
-              class="btn btn-ghost"
-              href="https://github.com/giomarhuacho150/klementine/releases"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Todas las releases ↗
-            </a>
-          </div>
-        </div>
-
-        <!-- Ventana interactiva que replica la navegación interna de la app -->
-        <div class="showcase" id="vistas">
-          <div class="showcase-bar">
-            <span class="showcase-hint mono" id="view-counter">01 / 05</span>
-
-            <div class="segmented" role="tablist" aria-label="Pantallas de Klementine">
-              <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-view="portada">Portada</button>
-              <button type="button" class="seg-btn" role="tab" aria-selected="false" data-view="ventiladores">Ventiladores</button>
-              <button type="button" class="seg-btn" role="tab" aria-selected="false" data-view="cpu">CPU</button>
-              <button type="button" class="seg-btn" role="tab" aria-selected="false" data-view="gpu">GPU</button>
-              <button type="button" class="seg-btn" role="tab" aria-selected="false" data-view="diagnostico">Consejos</button>
-            </div>
-
-            <div class="window-controls" aria-hidden="true">
-              <span></span>
-              <span></span>
-            </div>
-          </div>
-
-          <div class="showcase-screen">
-            <img
-              id="showcase-img"
-              src="screenshots/portada.png"
-              alt="Pantalla Portada de Klementine mostrando métricas de CPU, GPU, ventiladores y galería adaptativa"
-              loading="eager"
-              decoding="async"
-            />
-          </div>
-
-          <div class="showcase-footer">
-            <p id="showcase-caption">
-              <strong>Portada:</strong> resumen instantáneo de CPU, GPU, RPM, presets rápidos, límite de batería al 80% y galería personal con extracción cromática.
-            </p>
-            <span class="mono muted" id="showcase-file">screenshots/portada.png</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- Capacidades en tarjetas mate limpias (mismo lenguaje que la app) -->
-      <section class="section container" id="funciones">
-        <header class="section-head">
-          <span class="eyebrow mono">Arquitectura y control</span>
-          <h2>Información clara cuando la necesitas. Calma el resto del tiempo.</h2>
+                <div class="nav-actions">
+                    <button
+                        id="theme-toggle"
+                        class="icon-btn"
+                        type="button"
+                        aria-label="Cambiar tema claro u oscuro"
+                        title="Cambiar tema"
+                    >
+                        <svg class="sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <circle cx="12" cy="12" r="4" />
+                            <path
+                                d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
+                            />
+                        </svg>
+                        <svg class="moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z" />
+                        </svg>
+                    </button>
+                    <a href="#instalar" class="nav-cta">Descargar</a>
+                </div>
+            </nav>
         </header>
 
-        <div class="grid-features">
-          <article class="card span-7">
-            <div class="card-top">
-              <h3>Ventiladores y perfiles térmicos</h3>
-              <span class="pill-meta mono">hwmon · en vivo</span>
-            </div>
-            <p>
-              Lectura continua de RPM con historial en vivo. Alterna entre <strong>Auto</strong>,
-              <strong>Brisa 50%</strong>, <strong>Turbo</strong> o control manual enlazado/independiente para CPU y GPU.
-            </p>
-            <div class="widget-strip">
-              <div class="mini-metric">
-                <span>CPU Fan</span>
-                <strong class="mono">2326 RPM</strong>
-                <div class="bar"><i style="width: 44%"></i></div>
-              </div>
-              <div class="mini-metric">
-                <span>GPU Fan</span>
-                <strong class="mono">2521 RPM</strong>
-                <div class="bar"><i style="width: 50%"></i></div>
-              </div>
-            </div>
-          </article>
+        <main>
+            <!-- Hero minimalista -->
+            <section id="inicio" class="hero">
+                <div class="hero-icon-wrap reveal">
+                    <img
+                        src="assets/klementine-icon.png"
+                        alt="Icono de Klementine"
+                        width="88"
+                        height="88"
+                        class="hero-icon"
+                    />
+                </div>
 
-          <article class="card span-5">
-            <div class="card-top">
-              <h3>CPU por núcleo y batería</h3>
-              <span class="pill-meta mono">cpufreq · 80%</span>
-            </div>
-            <p>
-              Monitoreo por hilo de rendimiento y eficiencia, consumo RAPL y modos
-              <strong>Eco</strong>, <strong>Gaming 90%</strong> o <strong>Turbo 100%</strong>, junto al límite saludable de carga al 80%.
-            </p>
-            <div class="widget-pills">
-              <div class="fake-toggle">
-                <span>Batería 80%</span>
-                <span class="switch is-on"><i></i></span>
-              </div>
-              <div class="fake-toggle">
-                <span>Gaming 90%</span>
-                <span class="switch is-on"><i></i></span>
-              </div>
-            </div>
-          </article>
+                <div class="hero-meta reveal">
+                    <span class="status-dot"></span>
+                    <span data-release-version>v1.1.1</span>
+                    <span class="sep">·</span>
+                    <span>Linux</span>
+                    <span class="sep">·</span>
+                    <span>Rust + Tauri v2</span>
+                </div>
 
-          <article class="card span-5">
-            <div class="card-top">
-              <h3>GPU híbrida sin despertarla</h3>
-              <span class="pill-meta mono">D3cold safe</span>
-            </div>
-            <p>
-              Comprueba el estado <code>runtime_status</code> por bus PCI antes de consultar
-              <code>nvidia-smi</code>, manteniendo tu GPU dedicada dormida cuando estás en batería.
-            </p>
-            <div class="widget-row mono">
-              <span>Estado PCI</span>
-              <strong>D3cold · 0% · 48°C</strong>
-            </div>
-          </article>
+                <h1 class="hero-title reveal">Klementine</h1>
 
-          <article class="card span-7">
-            <div class="card-top">
-              <h3>Mini-Píldora HUD, Bandeja y Diagnóstico</h3>
-              <span class="pill-meta mono">100% local</span>
-            </div>
-            <p>
-              Minimiza Klementine a una cápsula flotante compacta o a la bandeja del sistema con arranque automático.
-              Incluye motor de diagnóstico local (0–100) escrito en Rust, cero nube y cero rastreadores.
-            </p>
-            <div class="hud-preview mono">
-              <span class="live-dot"></span>
-              <span>CPU 58°C 9%</span>
-              <span class="sep">·</span>
-              <span>GPU 53°C 0%</span>
-              <span class="sep">·</span>
-              <span>2507 RPM</span>
-              <span class="hud-badge">Gaming</span>
-            </div>
-          </article>
+                <p class="hero-lead reveal">
+                    Control nativo de ventiladores, CPU, batería al 80% y grabación por GPU en una interfaz ligera,
+                    fluida y 100% local.
+                </p>
 
-          <article class="card span-12 card-flat">
-            <div class="flat-copy">
-              <h3>Nativa en Rust + Tauri v2, sin interfaz como root</h3>
-              <p>
-                Consume una fracción de memoria frente a Electron y separa privilegios mediante un helper mínimo autorizado por Polkit solo cuando aplicas cambios de hardware.
-              </p>
-            </div>
-            <div class="flat-stats mono">
-              <div><small>Backend</small><strong>Rust + Tauri v2</strong></div>
-              <div><small>Privacidad</small><strong>0 telemetría</strong></div>
-              <div><small>Licencia</small><strong>MIT Open Source</strong></div>
-            </div>
-          </article>
-        </div>
-      </section>
+                <div class="hero-actions reveal">
+                    <a href="#instalar" class="btn btn-primary">
+                        Instalar ahora
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <path d="M10 4v11M5.5 10.5L10 15l4.5-4.5" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </a>
+                    <a
+                        href="https://github.com/giomarhuacho150/klementine/releases/download/v1.1.1/Klementine_1.1.1_amd64.AppImage"
+                        class="btn btn-secondary"
+                        data-download-appimage
+                    >
+                        Descargar .AppImage
+                        <span class="btn-tag" data-release-version>v1.1.1</span>
+                    </a>
+                </div>
 
-      <!-- Instalación con comandos reales de giomarhuacho150/klementine -->
-      <section class="section container" id="instalar">
-        <header class="section-head">
-          <span class="eyebrow mono">Instalación</span>
-          <h2>Lista en menos de un minuto.</h2>
-        </header>
+                <ul class="hero-specs reveal" aria-label="Especificaciones clave">
+                    <li><strong>0</strong> telemetría</li>
+                    <li><strong>Wayland &amp; X11</strong> nativo</li>
+                    <li><strong>MP4 &amp; GIF</strong> acelerado por GPU</li>
+                    <li><strong>4.7 MB</strong> paquete .deb</li>
+                </ul>
+            </section>
 
-        <div class="install-grid">
-          <article class="card">
-            <div class="card-top">
-              <h3>Universal (.AppImage)</h3>
-              <span class="pill-meta mono">CachyOS · Arch · Fedora</span>
-            </div>
-            <p>Descarga el ejecutable universal, dale permisos y ábrelo directamente sin instalar dependencias.</p>
-            <div class="code-block">
-              <pre><code class="mono" id="cmd-appimage">chmod +x Klementine_*.AppImage
-./Klementine_*.AppImage</code></pre>
-              <button type="button" class="copy-btn" data-copy="cmd-appimage">Copiar</button>
-            </div>
-          </article>
+            <!-- Visor interactivo de interfaz -->
+            <section id="interfaz" class="section container">
+                <div class="section-head reveal">
+                    <span class="eyebrow">Interfaz</span>
+                    <h2>Todo en su sitio, sin ruido visual.</h2>
+                </div>
 
-          <article class="card">
-            <div class="card-top">
-              <h3>Debian / Ubuntu (.deb)</h3>
-              <span class="pill-meta mono">Ubuntu · Mint · Pop!_OS</span>
-            </div>
-            <p>Instala el paquete nativo con <code>apt</code> para integrar Klementine directamente en tu menú de aplicaciones.</p>
-            <div class="code-block">
-              <pre><code class="mono" id="cmd-deb">sudo apt install ./Klementine_*.deb</code></pre>
-              <button type="button" class="copy-btn" data-copy="cmd-deb">Copiar</button>
-            </div>
-          </article>
+                <div class="showcase reveal">
+                    <div class="showcase-bar">
+                        <div class="window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
 
-          <article class="card span-2">
-            <div class="card-top">
-              <h3>Helper privilegiado opcional (Acer Nitro / <code>linuwu_sense</code>)</h3>
-              <span class="pill-meta mono">Polkit · Opcional</span>
-            </div>
-            <p>
-              Para telemetría y uso normal no necesitas nada más. Si quieres cambiar perfiles de CPU sin introducir contraseña cada vez —o habilitar el control manual de ventiladores y límite de batería al 80% en portátiles Acer Nitro/Predator con
-              <a class="inline-link" href="https://github.com/0x7375646F/Linuwu-Sense" target="_blank" rel="noopener noreferrer">Linuwu-Sense</a>—, instala el helper mínimo desde el repositorio:
-            </p>
-            <div class="code-block">
-              <pre><code class="mono" id="cmd-helper">git clone https://github.com/giomarhuacho150/klementine.git
-cd klementine
-sudo ./scripts/install-helper.sh</code></pre>
-              <button type="button" class="copy-btn" data-copy="cmd-helper">Copiar</button>
-            </div>
-            <p class="footnote">
-              Se instala en <code>/usr/local/bin/klementine-helper</code> con reglas Polkit para <code>wheel</code>/<code>sudo</code>. Desinstalable con <code>sudo ./scripts/uninstall-helper.sh</code>.
-            </p>
-          </article>
-        </div>
-      </section>
-    </main>
+                        <div class="showcase-tabs" role="tablist" aria-label="Vistas de Klementine">
+                            <button class="tab-btn is-active" role="tab" aria-selected="true" data-view="portada">
+                                Portada
+                            </button>
+                            <button class="tab-btn" role="tab" aria-selected="false" data-view="ventiladores">
+                                Ventiladores
+                            </button>
+                            <button class="tab-btn" role="tab" aria-selected="false" data-view="cpu">CPU</button>
+                            <button class="tab-btn" role="tab" aria-selected="false" data-view="gpu">GPU</button>
+                            <button class="tab-btn" role="tab" aria-selected="false" data-view="diagnostico">
+                                Consejos
+                            </button>
+                        </div>
 
-    <footer class="footer container">
-      <span class="mono muted">Klementine · Software libre bajo licencia MIT</span>
-      <nav class="footer-links" aria-label="Enlaces del proyecto">
-        <a href="https://github.com/giomarhuacho150/klementine" target="_blank" rel="noopener noreferrer">Repositorio</a>
-        <a href="https://github.com/giomarhuacho150/klementine/releases" target="_blank" rel="noopener noreferrer">Releases</a>
-        <a href="https://github.com/giomarhuacho150/klementine/issues" target="_blank" rel="noopener noreferrer">Issues</a>
-        <a href="https://github.com/giomarhuacho150/klementine/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a>
-      </nav>
-    </footer>
+                        <span class="showcase-counter" id="showcase-counter">01 / 05</span>
+                    </div>
 
-    <script src="app.js" defer></script>
-  </body>
+                    <div class="showcase-stage">
+                        <img
+                            id="showcase-img"
+                            src="screenshots/portada.png"
+                            alt="Vista de Portada de Klementine"
+                            loading="lazy"
+                        />
+                    </div>
+
+                    <div class="showcase-footer">
+                        <p id="showcase-caption">
+                            Control rápido de perfiles, combinaciones personalizadas, límite de batería al 80% y tema
+                            adaptativo.
+                        </p>
+                        <code id="showcase-path">screenshots/portada.png</code>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Capacidades clave (grid editorial limpio) -->
+            <section id="funciones" class="section container">
+                <div class="section-head reveal">
+                    <span class="eyebrow">Qué incluye v1.1.1</span>
+                    <h2>Pensada para usarse todos los días, no para pelearse con ella.</h2>
+                </div>
+
+                <div class="feature-grid">
+                    <article class="feature-item reveal">
+                        <div class="feature-top">
+                            <span class="feature-index">01</span>
+                            <span class="feature-chip">Hardware</span>
+                        </div>
+                        <h3>Térmica, CPU y batería al 80%</h3>
+                        <p>
+                            Alterna entre Silencio, Equilibrado y Turbo, fija el límite de carga al 80% o crea tus
+                            propias combinaciones de procesador y ventiladores desde un modal limpio.
+                        </p>
+                    </article>
+
+                    <article class="feature-item reveal">
+                        <div class="feature-top">
+                            <span class="feature-index">02</span>
+                            <span class="feature-chip">Modo Píldora</span>
+                        </div>
+                        <h3>Grabador GPU en MP4 y GIF</h3>
+                        <p>
+                            Graba pantalla, sonido del equipo, micrófono o clips GIF mediante
+                            <code>gpu-screen-recorder</code> en H.264 universal, desde la barra superior o la cápsula
+                            flotante.
+                        </p>
+                    </article>
+
+                    <article class="feature-item reveal">
+                        <div class="feature-top">
+                            <span class="feature-index">03</span>
+                            <span class="feature-chip">Polkit GUI</span>
+                        </div>
+                        <h3>Centro de Componentes en 1 clic</h3>
+                        <p>
+                            Activa el helper de hardware, el driver <code>linuwu_sense</code> para portátiles Acer
+                            Nitro/Predator y las herramientas de grabación sin copiar comandos largos.
+                        </p>
+                    </article>
+
+                    <article class="feature-item reveal">
+                        <div class="feature-top">
+                            <span class="feature-index">04</span>
+                            <span class="feature-chip">100% Local</span>
+                        </div>
+                        <h3>Diagnóstico real y actualizador integrado</h3>
+                        <p>
+                            Audita temperatura, ventilación, CPU, memoria y GPU híbrida sin falsos positivos del
+                            compositor, y actualiza tus paquetes <code>.AppImage</code> o <code>.deb</code> desde la
+                            propia app.
+                        </p>
+                    </article>
+                </div>
+            </section>
+
+            <!-- Instalación limpia con pestañas -->
+            <section id="instalar" class="section container">
+                <div class="section-head reveal">
+                    <span class="eyebrow">Instalación</span>
+                    <h2>Lista en segundos en cualquier Linux.</h2>
+                </div>
+
+                <div class="install-box reveal">
+                    <div class="install-tabs" role="tablist" aria-label="Métodos de instalación">
+                        <button class="install-tab is-active" role="tab" aria-selected="true" data-install="oneline">
+                            1 línea <span class="tab-badge">Recomendado</span>
+                        </button>
+                        <button class="install-tab" role="tab" aria-selected="false" data-install="deb">
+                            Ubuntu / Debian (.deb)
+                        </button>
+                        <button class="install-tab" role="tab" aria-selected="false" data-install="appimage">
+                            Arch / Fedora (.AppImage)
+                        </button>
+                    </div>
+
+                    <!-- Panel 1 línea -->
+                    <div class="install-panel is-active" data-panel="oneline">
+                        <p class="install-desc">
+                            Descarga la última versión oficial en <code>~/.local/bin/Klementine.AppImage</code>, extrae
+                            el icono y crea el acceso directo en tu menú automáticamente.
+                        </p>
+                        <div class="code-row">
+                            <pre><code id="cmd-oneline">curl -fsSL https://raw.githubusercontent.com/giomarhuacho150/klementine/master/scripts/install.sh | bash</code></pre>
+                            <button class="copy-btn" type="button" data-copy-target="cmd-oneline">Copiar</button>
+                        </div>
+                    </div>
+
+                    <!-- Panel .deb -->
+                    <div class="install-panel" data-panel="deb" hidden>
+                        <div class="panel-header-row">
+                            <p class="install-desc">
+                                Integra Klementine en Ubuntu, Debian, Linux Mint o Pop!_OS junto con las reglas Polkit
+                                del control de hardware.
+                            </p>
+                            <a
+                                href="https://github.com/giomarhuacho150/klementine/releases/download/v1.1.1/Klementine_1.1.1_amd64.deb"
+                                class="btn btn-primary btn-sm"
+                                data-download-deb
+                            >
+                                Descargar .deb
+                            </a>
+                        </div>
+                        <div class="code-row">
+                            <pre><code id="cmd-deb">sudo apt install ./Klementine_1.1.1_amd64.deb</code></pre>
+                            <button class="copy-btn" type="button" data-copy-target="cmd-deb">Copiar</button>
+                        </div>
+                    </div>
+
+                    <!-- Panel .AppImage -->
+                    <div class="install-panel" data-panel="appimage" hidden>
+                        <div class="panel-header-row">
+                            <p class="install-desc">
+                                Portable, sin dependencias externas y con actualizador automático integrado. Ideal para
+                                Arch Linux, Fedora u openSUSE.
+                            </p>
+                            <a
+                                href="https://github.com/giomarhuacho150/klementine/releases/download/v1.1.1/Klementine_1.1.1_amd64.AppImage"
+                                class="btn btn-primary btn-sm"
+                                data-download-appimage
+                            >
+                                Descargar .AppImage
+                            </a>
+                        </div>
+                        <div class="code-row">
+                            <pre><code id="cmd-appimage">chmod +x Klementine_1.1.1_amd64.AppImage && ./Klementine_1.1.1_amd64.AppImage</code></pre>
+                            <button class="copy-btn" type="button" data-copy-target="cmd-appimage">Copiar</button>
+                        </div>
+                    </div>
+
+                    <div class="install-note">
+                        <span>Requisitos opcionales:</span>
+                        Control de ventiladores y límite 80% en portátiles Acer requiere <code>linuwu_sense</code>; la
+                        grabación requiere <code>gpu-screen-recorder</code> y <code>ffmpeg</code>. Todo se gestiona
+                        desde <strong>Ajustes → Componentes</strong>.
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer class="footer container">
+            <div class="footer-left">
+                <img src="assets/klementine-icon.png" alt="" width="20" height="20" />
+                <span>Klementine <span data-release-version>v1.1.1</span> · Licencia MIT</span>
+            </div>
+            <div class="footer-links">
+                <a href="https://github.com/giomarhuacho150/klementine" target="_blank" rel="noopener noreferrer">
+                    Repositorio
+                </a>
+                <a
+                    href="https://github.com/giomarhuacho150/klementine/releases"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >
+                    Releases
+                </a>
+                <a
+                    href="https://github.com/giomarhuacho150/klementine/issues"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >
+                    Reportar fallo
+                </a>
+            </div>
+        </footer>
+
+        <script src="app.js" defer></script>
+    </body>
 </html>

@@ -21,11 +21,11 @@ export function ScrollableView({
   return (
     <div
       onScroll={handleScroll}
-      className={`matte-scroll h-full min-h-0 w-full overflow-x-hidden overflow-y-auto pr-1 ${
+      className={`matte-scroll h-full min-h-0 w-full overflow-x-hidden overflow-y-auto pr-1.5 ${
         scrolled ? "matte-scroll-fade" : ""
       }`}
     >
-      <div className={`min-h-full w-full ${className}`}>{children}</div>
+      <div className={`min-h-full w-full pb-5 ${className}`}>{children}</div>
     </div>
   );
 }

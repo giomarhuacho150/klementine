@@ -1,6 +1,6 @@
 # Arquitectura técnica de Klementine
 
-Este documento describe la arquitectura interna de **Klementine v1.1.0**, sus módulos frontend y backend, el pipeline de telemetría de hardware, el modelo de separación de privilegios con Polkit, el comprobador de actualizaciones y el motor de temas mate/adaptativo.
+Este documento describe la arquitectura interna de **Klementine v1.1.1**, sus módulos frontend y backend, el pipeline de telemetría de hardware, el modelo de separación de privilegios con Polkit, el comprobador de actualizaciones y el motor de temas mate/adaptativo.
 
 ---
 
@@ -97,10 +97,10 @@ El comando `get_system_metrics` combina `sysinfo` (estado compartido en `Mutex<S
 - **CPU y frecuencias**: uso global y por hilo vía `sysinfo`, temperatura priorizando sensores `coretemp` / `k10temp` / `zenpower` (`Package` / `Tctl` / `Tdie`) sobre `hwmon`, y pico de frecuencia escaneando `/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq`.
 - **Potencia de paquete (RAPL)**: calcula vatios por diferencia temporal sobre `/sys/class/powercap/intel-rapl:0/energy_uj`, manejando desbordamientos con `max_energy_range_uj`.
 - **GPU híbrida y respeto estricto a D3cold**:
-  - Antes de consultar una dGPU NVIDIA, lee `/sys/bus/pci/devices/<slot>/power/runtime_status`.
-  - Si el estado es `suspended`, **omite por completo** la llamada a `nvidia-smi` y reporta `0.0 W` y estado `suspended`, evitando despertar la tarjeta dedicada y preservando la batería.
-  - Cuando está `active`, ejecuta una sola consulta CSV a `nvidia-smi` para uso, temperatura, potencia, límites TDP, VRAM y relojes.
-  - Para la iGPU, consulta `/sys/class/drm/card*/gt_act_freq_mhz` y `gt_max_freq_mhz`.
+    - Antes de consultar una dGPU NVIDIA, lee `/sys/bus/pci/devices/<slot>/power/runtime_status`.
+    - Si el estado es `suspended`, **omite por completo** la llamada a `nvidia-smi` y reporta `0.0 W` y estado `suspended`, evitando despertar la tarjeta dedicada y preservando la batería.
+    - Cuando está `active`, ejecuta una sola consulta CSV a `nvidia-smi` para uso, temperatura, potencia, límites TDP, VRAM y relojes.
+    - Para la iGPU, consulta `/sys/class/drm/card*/gt_act_freq_mhz` y `gt_max_freq_mhz`.
 - **Turbinas, disco y batería**: lee `fan*_input` en `/sys/class/hwmon/hwmon*`, espacio del punto de montaje `/` y `/sys/class/power_supply/BAT*/capacity`.
 
 ### 3. Separación de privilegios (`hardware.rs` + `scripts/`)
@@ -111,10 +111,10 @@ Todos los comandos mutadores (`set_power_mode`, `set_cpu_limit`, `set_fan_speeds
 2. Comprueban la existencia de `/usr/local/bin/klementine-helper`; si falta, devuelven un mensaje informativo no intrusivo sin lanzar ventanas emergentes de error.
 3. Ejecutan `pkexec /usr/local/bin/klementine-helper <subcomando> ...`.
 4. La regla `/etc/polkit-1/rules.d/50-klementine.rules` concede `polkit.Result.YES` únicamente si:
-   - `action.id === "org.cachyos.klementine.helper"`
-   - `subject.active === true && subject.local === true`
-   - `subject.isInGroup("wheel") || subject.isInGroup("sudo")`
-   - `program` coincide con `/usr/local/bin/klementine-helper` (cuando está presente en `pkexec`).
+    - `action.id === "org.cachyos.klementine.helper"`
+    - `subject.active === true && subject.local === true`
+    - `subject.isInGroup("wheel") || subject.isInGroup("sudo")`
+    - `program` coincide con `/usr/local/bin/klementine-helper` (cuando está presente en `pkexec`).
 
 ### 4. Buzón de sugerencias (`feedback.rs`)
 
@@ -139,7 +139,7 @@ Un script síncrono mínimo en `index.html` lee `klementine.settings.v1` de `loc
 1. Carga la imagen activa (`fetch` → `Blob` URL para evitar tainting de canvas en `asset://`, con respaldo directo `crossOrigin="anonymous"`) y la reduce en memoria a un `<canvas>` de **48×48 píxeles** (sin dependencias externas).
 2. Descarta píxeles casi negros (`L < 0.08`), casi blancos (`L > 0.94`) o acromáticos, y agrupa los tonos en **18 cubetas de matiz** (20° cada una) ponderadas por saturación y proximidad al tono medio.
 3. Calcula el color ganador en HSL y acota estrictamente saturación y luminosidad:
-   - Mezcla el tinte al **~6–8%** sobre el fondo carbón (`#0E0E10`) y superficies (`#1E1E21` / `#212124`).
-   - Genera un halo difuso suave (`--km-photo-halo`) detrás del marco de la foto en `WallpaperPanel`.
-   - Acota el acento (`--km-accent`) a luminosidad alta (`L = 0.85`) y saturación contenida (`S ≤ 0.30`), asegurando contraste alto tanto sobre superficies oscuras como bajo texto oscuro (`#141416`) en píldoras activas y botones.
+    - Mezcla el tinte al **~6–8%** sobre el fondo carbón (`#0E0E10`) y superficies (`#1E1E21` / `#212124`).
+    - Genera un halo difuso suave (`--km-photo-halo`) detrás del marco de la foto en `WallpaperPanel`.
+    - Acota el acento (`--km-accent`) a luminosidad alta (`L = 0.85`) y saturación contenida (`S ≤ 0.30`), asegurando contraste alto tanto sobre superficies oscuras como bajo texto oscuro (`#141416`) en píldoras activas y botones.
 4. Cachea los resultados por URL de imagen en memoria (hasta 40 entradas) para cambios instantáneos al navegar la galería.

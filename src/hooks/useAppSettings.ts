@@ -13,9 +13,9 @@ const SETTINGS_STORAGE_KEY = "klementine.settings.v1";
 const DEFAULT_SETTINGS: AppSettings = {
   telemetryIntervalMs: 2000,
   motionPreference: "auto",
-  appearanceMode: "dark",
+  appearanceMode: "adaptive",
   adaptiveColorIntensity: "vivid",
-  windowTransparency: "solid",
+  windowTransparency: "ambient",
   showWelcomeOnStart: true,
   minimizeToTrayOnClose: false,
   pauseWhenHidden: true,

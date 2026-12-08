@@ -231,7 +231,8 @@ pub fn read_hardware_state() -> HardwareState {
 fn run_privileged_helper(args: &[&str]) -> Result<(), String> {
     if !Path::new(HELPER_PATH).is_file() {
         return Err(
-            "Permisos no instalados · ejecuta: sudo ./scripts/install-helper.sh".to_string(),
+            "Control de hardware no activado · Actívalo en 1 clic desde Ajustes → Componentes."
+                .to_string(),
         );
     }
 

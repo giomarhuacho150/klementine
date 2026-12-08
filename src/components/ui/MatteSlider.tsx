@@ -26,11 +26,11 @@ export function MatteSlider({
 
   return (
     <div className={`flex flex-col gap-2.5 ${disabled ? "opacity-45" : ""}`}>
-      <div className="flex items-center justify-between">
-        <span className="text-[12.5px] font-normal text-[var(--km-text-secondary)]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[clamp(13.5px,0.95vw,14.5px)] font-normal text-[var(--km-text-strong)]">
           {label}
         </span>
-        <span className="font-mono-num text-[13px] font-normal text-[var(--km-text-primary)]">
+        <span className="font-mono-num text-[clamp(13.5px,0.98vw,15px)] font-medium text-[var(--km-text-heading)]">
           {valueLabel ?? `${clamped}%`}
         </span>
       </div>

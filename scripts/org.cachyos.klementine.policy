@@ -4,7 +4,7 @@
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
   <vendor>Klementine</vendor>
-  <vendor_url>https://cachyos.org</vendor_url>
+  <vendor_url>https://github.com/giomarhuacho150/klementine</vendor_url>
 
   <action id="org.cachyos.klementine.helper">
     <description>Controlar perfiles térmicos, ventiladores y límite de batería en Klementine</description>
