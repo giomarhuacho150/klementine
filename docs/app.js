@@ -16,109 +16,154 @@
         localStorage.setItem("klementine-web-theme", next);
     });
 
-    // 2. Visor interactivo de capturas
+    // 2. Visor interactivo de capturas (v1.2.0)
     const VIEWS = {
         portada: {
-            index: "01 / 05",
+            title: "Portada",
             src: "screenshots/portada.png?v=1.2.0",
-            alt: "Vista de Portada de Klementine v1.2.0",
+            alt: "Portada de Klementine v1.2.0 con widgets de hardware y dock inferior",
             caption:
-            "Portada a pantalla completa con widgets ajustables, controles directos de CPU, GPU y ventiladores, y barra inferior de perfiles.",
+                "Fondo a pantalla completa con widgets redimensionables de CPU, GPU, ventiladores y sistema, junto al dock inferior de perfiles, grabador y Modo Píldora.",
         },
         salud: {
-            index: "02 / 05",
+            title: "Salud del PC",
             src: "screenshots/salud.png?v=1.2.0",
-            alt: "Vista de Salud del PC en Klementine",
+            alt: "Panel de Ajustes en Salud del PC de Klementine v1.2.0",
             caption:
-            "Diagnóstico real de batería, almacenamiento SSD/NVMe, estado térmico y procesos activos en la gráfica dedicada.",
+                "Diagnóstico local de batería, desgaste y espacio SSD/NVMe, estado térmico, memoria y procesos activos en la gráfica dedicada.",
         },
         apariencia: {
-            index: "03 / 05",
+            title: "Apariencia",
             src: "screenshots/apariencia.png?v=1.2.0",
-            alt: "Vista de Apariencia en Klementine",
+            alt: "Panel de Ajustes en Apariencia de Klementine v1.2.0",
             caption:
-            "Tema adaptativo al fondo de pantalla, superficie de cristal translúcido o sólido, galería local e inicio en bandeja.",
+                "Tema adaptativo al fondo de pantalla, superficie de cristal translúcido o sólido, galería de fondos e inicio minimizado en bandeja.",
         },
         componentes: {
-            index: "04 / 05",
+            title: "Componentes",
             src: "screenshots/componentes.png?v=1.2.0",
-            alt: "Vista de Componentes en Klementine",
+            alt: "Panel de Ajustes en Componentes de Klementine v1.2.0",
             caption:
-            "Activación en vivo de permisos del sistema, controlador de ventiladores y grabación de pantalla sin reiniciar.",
+                "Activación en 1 clic de permisos del sistema por Polkit, controlador de ventiladores linuwu_sense y dependencias de grabación.",
         },
         actualizaciones: {
-            index: "05 / 05",
+            title: "Actualizaciones",
             src: "screenshots/actualizaciones.png?v=1.2.0",
-            alt: "Vista de Actualizaciones en Klementine",
+            alt: "Panel de Ajustes en Actualizaciones de Klementine v1.2.0",
             caption:
-            "Comprobación directa contra GitHub Releases y acceso rápido a la comunidad y proyectos relacionados.",
+                "Comprobación directa contra GitHub Releases para paquetes AppImage y .deb, junto a enlaces al repositorio y Clementine.",
         },
     };
 
-    const tabButtons = document.querySelectorAll(".tab-btn[data-view]");
+    const segButtons = Array.from(document.querySelectorAll(".seg-btn[data-view]"));
     const showcaseImg = document.getElementById("showcase-img");
+    const showcaseTitle = document.getElementById("showcase-title");
     const showcaseCaption = document.getElementById("showcase-caption");
-    const showcasePath = document.getElementById("showcase-path");
-    const showcaseCounter = document.getElementById("showcase-counter");
+    let fadeTimer = null;
 
-    tabButtons.forEach(btn => {
-        btn.addEventListener("click", () => {
-            const key = btn.getAttribute("data-view");
-            const view = key ? VIEWS[key] : null;
-            if (!view || !showcaseImg) return;
+    // Precarga discreta del resto de capturas para cambios inmediatos
+    Object.values(VIEWS).forEach((view, idx) => {
+        if (idx === 0) return;
+        const img = new Image();
+        img.src = view.src;
+    });
 
-            tabButtons.forEach(b => {
-                const active = b === btn;
-                b.classList.toggle("is-active", active);
-                b.setAttribute("aria-selected", String(active));
-            });
+    function selectView(btn) {
+        const key = btn.getAttribute("data-view");
+        const view = key ? VIEWS[key] : null;
+        if (!view || !showcaseImg) return;
 
-            showcaseImg.classList.add("is-fading");
-            setTimeout(() => {
-                showcaseImg.src = view.src;
-                showcaseImg.alt = view.alt;
-                if (showcaseCaption) showcaseCaption.textContent = view.caption;
-                if (showcasePath) showcasePath.textContent = view.src;
-                if (showcaseCounter) showcaseCounter.textContent = view.index;
-                showcaseImg.classList.remove("is-fading");
-            }, 130);
+        segButtons.forEach(b => {
+            const active = b === btn;
+            b.classList.toggle("is-active", active);
+            b.setAttribute("aria-selected", String(active));
+        });
+
+        if (fadeTimer) clearTimeout(fadeTimer);
+        showcaseImg.classList.add("is-fading");
+
+        fadeTimer = setTimeout(() => {
+            showcaseImg.src = view.src;
+            showcaseImg.alt = view.alt;
+            if (showcaseTitle) showcaseTitle.textContent = view.title;
+            if (showcaseCaption) showcaseCaption.textContent = view.caption;
+            showcaseImg.classList.remove("is-fading");
+        }, 100);
+    }
+
+    segButtons.forEach((btn, index) => {
+        btn.addEventListener("click", () => selectView(btn));
+        btn.addEventListener("keydown", event => {
+            if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+            event.preventDefault();
+            const delta = event.key === "ArrowRight" ? 1 : -1;
+            const nextBtn = segButtons[(index + delta + segButtons.length) % segButtons.length];
+            nextBtn.focus();
+            selectView(nextBtn);
         });
     });
 
     // 3. Pestañas de instalación
-    const installTabs = document.querySelectorAll(".install-tab[data-install]");
-    const installPanels = document.querySelectorAll(".install-panel[data-panel]");
+    const installTabs = Array.from(document.querySelectorAll(".install-tab[data-install]"));
+    const installPanels = Array.from(document.querySelectorAll(".install-panel[data-panel]"));
 
-    installTabs.forEach(tab => {
-        tab.addEventListener("click", () => {
-            const target = tab.getAttribute("data-install");
-            installTabs.forEach(t => {
-                const active = t === tab;
-                t.classList.toggle("is-active", active);
-                t.setAttribute("aria-selected", String(active));
-            });
-            installPanels.forEach(panel => {
-                const active = panel.getAttribute("data-panel") === target;
-                panel.hidden = !active;
-                panel.classList.toggle("is-active", active);
-            });
+    function selectInstallTab(tab) {
+        const target = tab.getAttribute("data-install");
+        installTabs.forEach(t => {
+            const active = t === tab;
+            t.classList.toggle("is-active", active);
+            t.setAttribute("aria-selected", String(active));
+        });
+        installPanels.forEach(panel => {
+            const active = panel.getAttribute("data-panel") === target;
+            panel.hidden = !active;
+            panel.classList.toggle("is-active", active);
+        });
+    }
+
+    installTabs.forEach((tab, index) => {
+        tab.addEventListener("click", () => selectInstallTab(tab));
+        tab.addEventListener("keydown", event => {
+            if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+            event.preventDefault();
+            const delta = event.key === "ArrowRight" ? 1 : -1;
+            const nextTab = installTabs[(index + delta + installTabs.length) % installTabs.length];
+            nextTab.focus();
+            selectInstallTab(nextTab);
         });
     });
 
     // 4. Botones de copiar comando
+    async function copyText(text) {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+            return;
+        }
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        document.body.removeChild(area);
+    }
+
     document.querySelectorAll(".copy-btn[data-copy-target]").forEach(btn => {
+        let resetTimer = null;
         btn.addEventListener("click", async () => {
             const id = btn.getAttribute("data-copy-target");
             const codeEl = id ? document.getElementById(id) : null;
             if (!codeEl) return;
 
             try {
-                await navigator.clipboard.writeText(codeEl.textContent.trim());
-                const original = btn.textContent;
+                await copyText(codeEl.textContent.trim());
                 btn.textContent = "Copiado";
                 btn.classList.add("is-copied");
-                setTimeout(() => {
-                    btn.textContent = original;
+                if (resetTimer) clearTimeout(resetTimer);
+                resetTimer = setTimeout(() => {
+                    btn.textContent = "Copiar";
                     btn.classList.remove("is-copied");
                 }, 1600);
             } catch {
@@ -127,7 +172,7 @@
         });
     });
 
-    // 5. Sincronizar con última Release de GitHub (>= v1.1.1)
+    // 5. Sincronizar enlaces con la última Release de GitHub (>= v1.2.0)
     async function syncLatestRelease() {
         try {
             const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
@@ -169,28 +214,9 @@
                 }
             }
         } catch {
-            // Mantiene los enlaces por defecto de v1.1.1
+            // Mantiene los enlaces por defecto de v1.2.0
         }
     }
 
     syncLatestRelease();
-
-    // 6. Animación de entrada al hacer scroll
-    const reveals = document.querySelectorAll(".reveal");
-    if ("IntersectionObserver" in window) {
-        const observer = new IntersectionObserver(
-            entries => {
-                entries.forEach(entry => {
-                    if (entry.isIntersecting) {
-                        entry.target.classList.add("is-visible");
-                        observer.unobserve(entry.target);
-                    }
-                });
-            },
-            { threshold: 0.12 },
-        );
-        reveals.forEach(el => observer.observe(el));
-    } else {
-        reveals.forEach(el => el.classList.add("is-visible"));
-    }
 })();
