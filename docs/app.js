@@ -1,6 +1,6 @@
 (() => {
     const REPO = "giomarhuacho150/klementine";
-    const FALLBACK_VERSION = "v1.1.1";
+    const FALLBACK_VERSION = "v1.2.0";
 
     // 1. Tema claro / oscuro persistente
     const root = document.documentElement;
@@ -19,41 +19,39 @@
     // 2. Visor interactivo de capturas
     const VIEWS = {
         portada: {
-            index: "01 / 06",
-            src: "screenshots/portada.png?v=1.1.1",
-            alt: "Vista de Portada de Klementine",
+            index: "01 / 05",
+            src: "screenshots/portada.png?v=1.2.0",
+            alt: "Vista de Portada de Klementine v1.2.0",
             caption:
-                "Control rápido de perfiles, combinaciones personalizadas, límite de batería al 80% y tema adaptativo.",
+            "Portada a pantalla completa con widgets ajustables, controles directos de CPU, GPU y ventiladores, y barra inferior de perfiles.",
         },
-        ventiladores: {
-            index: "02 / 06",
-            src: "screenshots/ventiladores.png?v=1.1.1",
-            alt: "Vista de Ventiladores de Klementine",
-            caption: "Modos Auto, Brisa 50%, Turbo 100% y control manual enlazado con lectura de RPM en tiempo real.",
+        salud: {
+            index: "02 / 05",
+            src: "screenshots/salud.png?v=1.2.0",
+            alt: "Vista de Salud del PC en Klementine",
+            caption:
+            "Diagnóstico real de batería, almacenamiento SSD/NVMe, estado térmico y procesos activos en la gráfica dedicada.",
         },
-        cpu: {
-            index: "03 / 06",
-            src: "screenshots/cpu.png?v=1.1.1",
-            alt: "Vista de CPU de Klementine",
-            caption: "Límites de potencia Eco, Gaming 90% y Turbo, temperatura, frecuencias y procesos activos.",
+        apariencia: {
+            index: "03 / 05",
+            src: "screenshots/apariencia.png?v=1.2.0",
+            alt: "Vista de Apariencia en Klementine",
+            caption:
+            "Tema adaptativo al fondo de pantalla, superficie de cristal translúcido o sólido, galería local e inicio en bandeja.",
         },
-        gpu: {
-            index: "04 / 06",
-            src: "screenshots/gpu.png?v=1.1.1",
-            alt: "Vista de GPU de Klementine",
-            caption: "Monitorización de GPU híbrida, consumo, memoria VRAM y detección real de apps despiertas.",
+        componentes: {
+            index: "04 / 05",
+            src: "screenshots/componentes.png?v=1.2.0",
+            alt: "Vista de Componentes en Klementine",
+            caption:
+            "Activación en vivo de permisos del sistema, controlador de ventiladores y grabación de pantalla sin reiniciar.",
         },
-        consejos: {
-            index: "05 / 06",
-            src: "screenshots/consejos.png?v=1.1.1",
-            alt: "Vista de Consejos de Klementine",
-            caption: "Recomendaciones prácticas basadas en las métricas reales de tu equipo.",
-        },
-        ajustes: {
-            index: "06 / 06",
-            src: "screenshots/ajustes.png?v=1.1.1",
-            alt: "Vista de Ajustes de Klementine",
-            caption: "Personalización, componentes, actualizaciones y comunidad en un solo lugar.",
+        actualizaciones: {
+            index: "05 / 05",
+            src: "screenshots/actualizaciones.png?v=1.2.0",
+            alt: "Vista de Actualizaciones en Klementine",
+            caption:
+            "Comprobación directa contra GitHub Releases y acceso rápido a la comunidad y proyectos relacionados.",
         },
     };
 

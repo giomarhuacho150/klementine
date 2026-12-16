@@ -15,6 +15,11 @@
   <a href="#módulos-y-compatibilidad"><strong>Compatibilidad</strong></a> ·
   <a href="CHANGELOG.md"><strong>Historial de cambios</strong></a>
 </p>
+
+</div>
+
+---
+
 ## Capturas
 
 <p align="center">
@@ -33,7 +38,6 @@
 | ![Componentes](docs/screenshots/componentes.png) | ![Actualizaciones](docs/screenshots/actualizaciones.png) |
 
 </details>
-</div>
 
 ---
 
