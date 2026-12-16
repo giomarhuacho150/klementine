@@ -15,7 +15,24 @@
   <a href="#módulos-y-compatibilidad"><strong>Compatibilidad</strong></a> ·
   <a href="CHANGELOG.md"><strong>Historial de cambios</strong></a>
 </p>
+## Capturas
 
+<p align="center">
+  <img src="docs/screenshots/portada.png" alt="Portada de Klementine v1.2.0 con controles directos de CPU, GPU y ventiladores" width="100%" />
+</p>
+
+<details>
+<summary>Ver panel de Ajustes (Salud del PC, Apariencia, Componentes y Actualizaciones)</summary>
+
+| Salud del PC | Apariencia |
+| :---: | :---: |
+| ![Salud del PC](docs/screenshots/salud.png) | ![Apariencia](docs/screenshots/apariencia.png) |
+
+| Componentes | Actualizaciones |
+| :---: | :---: |
+| ![Componentes](docs/screenshots/componentes.png) | ![Actualizaciones](docs/screenshots/actualizaciones.png) |
+
+</details>
 </div>
 
 ---
