@@ -218,7 +218,7 @@ fn read_lspci_gpu_names() -> HashMap<String, String> {
 
     let text = String::from_utf8_lossy(&output.stdout);
     for line in text.lines() {
-        // Example: "00:02.0 VGA compatible controller: Intel Corporation Raptor Lake-P [Iris Xe Graphics] (rev 04)"
+        // Example: "00:02.0 VGA compatible controller: Vendor Device [Integrated Graphics] (rev 04)"
         let Some((slot, rest)) = line.split_once(' ') else {
             continue;
         };
@@ -231,7 +231,7 @@ fn read_lspci_gpu_names() -> HashMap<String, String> {
             None => desc_raw.trim(),
         };
 
-        // Extract clean bracketed marketing name if present, e.g. [Iris Xe Graphics] or [GeForce RTX 5050 Max-Q / Mobile]
+        // Extract clean bracketed marketing name if present, e.g. [Integrated Graphics] or [Dedicated GPU]
         let friendly = if let (Some(open), Some(close)) = (desc.find('['), desc.rfind(']')) {
             if close > open + 1 {
                 let bracketed = desc[open + 1..close].trim();

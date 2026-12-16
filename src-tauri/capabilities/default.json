@@ -13,6 +13,8 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-is-maximized",
+    "core:window:allow-set-resizable",
+    "core:window:allow-set-maximizable",
     "core:window:allow-start-dragging",
     "dialog:default",
     "dialog:allow-open"

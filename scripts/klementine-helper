@@ -1,5 +1,6 @@
 #!/bin/sh
 # klementine-helper — Privileged sysfs writer for compatible Linux laptops
+# KLEMENTINE_HELPER_VERSION=1.2.0
 # Executed exclusively via pkexec with strict subcommand and range validation.
 
 set -eu

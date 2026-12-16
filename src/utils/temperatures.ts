@@ -1,9 +1,9 @@
-export type HumanTempLevel = "Fresca" | "Normal" | "Tibia" | "Caliente";
+export type HumanTempLevel = "Fresca" | "Normal" | "Tibia" | "Alta";
 
 export function getHumanTempLabel(tempC: number): HumanTempLevel {
   const rounded = Math.round(tempC);
-  if (rounded < 60) return "Fresca";
-  if (rounded <= 75) return "Normal";
-  if (rounded <= 85) return "Tibia";
-  return "Caliente";
+  if (rounded < 58) return "Fresca";
+  if (rounded <= 74) return "Normal";
+  if (rounded <= 84) return "Tibia";
+  return "Alta";
 }

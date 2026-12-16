@@ -1857,7 +1857,7 @@ mod tests {
             gpu: GpuAuditData {
                 has_dedicated: true,
                 has_integrated: true,
-                dedicated_name: Some("NVIDIA GeForce RTX 4050 Laptop GPU".to_string()),
+                dedicated_name: Some("GPU Dedicada Genérica".to_string()),
                 dgpu_suspended: true,
                 usage_pct: 0.0,
                 temp_c: 0.0,

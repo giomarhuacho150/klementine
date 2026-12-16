@@ -1,7 +1,7 @@
 use crate::hardware::{read_hardware_state, HardwareState};
 use crate::profile::{
-    collect_driver_diagnostic, collect_permissions_diagnostic, detect_pci_gpus, read_distro_name,
-    read_dmi_identity,
+    collect_driver_diagnostic, collect_permissions_diagnostic, collect_system_profile,
+    detect_pci_gpus, read_distro_name, read_dmi_identity, SystemProfile,
 };
 use serde::Serialize;
 use std::env;
@@ -19,6 +19,7 @@ const EMBEDDED_POLKIT_RULES: &str = include_str!("../../scripts/50-klementine.ru
 
 const LINUWU_SENSE_REPO_URL: &str = "https://github.com/0x7375646F/Linuwu-Sense";
 const GSR_FLATPAK_ID: &str = "com.dec05eba.gpu_screen_recorder";
+const INSTALLED_HELPER_PATH: &str = "/usr/local/bin/klementine-helper";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -93,6 +94,30 @@ pub struct ComponentActionResult {
     pub message: String,
     pub overview: ComponentsOverview,
     pub hardware: HardwareState,
+    pub profile: SystemProfile,
+}
+
+fn normalize_script_text(raw: &str) -> String {
+    raw.replace("\r\n", "\n").trim().to_string()
+}
+
+pub fn is_helper_outdated(installed_content: &str, bundled_content: &str) -> bool {
+    normalize_script_text(installed_content) != normalize_script_text(bundled_content)
+}
+
+fn check_installed_helper_outdated() -> bool {
+    match fs::read_to_string(INSTALLED_HELPER_PATH) {
+        Ok(installed) => is_helper_outdated(&installed, EMBEDDED_HELPER_SCRIPT),
+        Err(_) => false,
+    }
+}
+
+fn emit_live_capabilities_and_hardware(app: &AppHandle) -> (HardwareState, SystemProfile) {
+    let hardware = read_hardware_state();
+    let profile = collect_system_profile();
+    let _ = app.emit("klementine://hardware-changed", hardware.clone());
+    let _ = app.emit("klementine://capabilities-changed", profile.clone());
+    (hardware, profile)
 }
 
 pub fn command_exists(bin: &str) -> bool {
@@ -261,14 +286,22 @@ pub fn collect_components_overview() -> ComponentsOverview {
             perms.polkit_rule_status.as_str(),
             "authorized" | "installed" | "protected"
         );
-    let hardware_fully_active = helper_ready && polkit_ready;
+    let helper_outdated = helper_ready && check_installed_helper_outdated();
+    let hardware_fully_active = helper_ready && polkit_ready && !helper_outdated;
 
     let (hw_status, hw_status_label, hw_detail, hw_action_label) = if hardware_fully_active {
         (
             ComponentStatus::Installed,
             "Control activo".to_string(),
-            "Permisos listos para cambiar perfiles de potencia, velocidad de ventiladores y límite de batería.".to_string(),
+            "Permisos al día para cambiar perfiles de potencia, velocidad de ventiladores y límite de batería.".to_string(),
             None,
+        )
+    } else if helper_ready && polkit_ready && helper_outdated {
+        (
+            ComponentStatus::ActionRequired,
+            "Actualización disponible".to_string(),
+            "El asistente de permisos instalado es de una versión anterior. Actualízalo en un clic para mantener compatibilidad completa.".to_string(),
+            Some("Actualizar permisos".to_string()),
         )
     } else if helper_ready || perms.policy_installed {
         (
@@ -306,9 +339,11 @@ pub fn collect_components_overview() -> ComponentsOverview {
             ComponentSubItem {
                 id: "helper_bin".to_string(),
                 label: "Asistente de hardware".to_string(),
-                installed: helper_ready,
-                note: if helper_ready {
-                    "Instalado".to_string()
+                installed: helper_ready && !helper_outdated,
+                note: if helper_ready && helper_outdated {
+                    "Desactualizado".to_string()
+                } else if helper_ready {
+                    "Al día".to_string()
                 } else {
                     "No instalado".to_string()
                 },
@@ -761,15 +796,15 @@ pub async fn install_hardware_helper(app: AppHandle) -> Result<ComponentActionRe
         let _ = fs::remove_dir_all(&staging_dir);
         exec_res?;
 
-        let hardware = read_hardware_state();
-        let _ = app_clone.emit("klementine://hardware-changed", hardware.clone());
+        let (hardware, profile) = emit_live_capabilities_and_hardware(&app_clone);
         let overview = collect_components_overview();
 
         Ok(ComponentActionResult {
             ok: true,
-            message: "Control de hardware activado correctamente. Ya puedes ajustar CPU, ventiladores y batería.".to_string(),
+            message: "Control de hardware activado y actualizado. Los controles ya están listos en vivo.".to_string(),
             overview,
             hardware,
+            profile,
         })
     })
     .await
@@ -806,15 +841,15 @@ pub async fn install_linuwu_sense(app: AppHandle) -> Result<ComponentActionResul
             );
         }
 
-        let hardware = read_hardware_state();
-        let _ = app_clone.emit("klementine://hardware-changed", hardware.clone());
+        let (hardware, profile) = emit_live_capabilities_and_hardware(&app_clone);
         let overview = collect_components_overview();
 
         Ok(ComponentActionResult {
             ok: true,
-            message: "Driver linuwu_sense activado correctamente.".to_string(),
+            message: "Driver linuwu_sense activado. Ventiladores y límite de batería desbloqueados en vivo.".to_string(),
             overview,
             hardware,
+            profile,
         })
     })
     .await
@@ -822,19 +857,22 @@ pub async fn install_linuwu_sense(app: AppHandle) -> Result<ComponentActionResul
 }
 
 #[tauri::command]
-pub async fn install_screen_recorder_stack() -> Result<ComponentActionResult, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+pub async fn install_screen_recorder_stack(app: AppHandle) -> Result<ComponentActionResult, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
         let (family, pm) = detect_distro_family_and_pm();
         let has_gsr = command_exists("gpu-screen-recorder") || flatpak_app_installed(GSR_FLATPAK_ID);
         let has_ffmpeg = command_exists("ffmpeg");
 
         if has_gsr && has_ffmpeg {
+            let (hardware, profile) = emit_live_capabilities_and_hardware(&app_clone);
             return Ok(ComponentActionResult {
                 ok: true,
                 message: "La grabación de pantalla (gpu-screen-recorder y ffmpeg) ya está instalada."
                     .to_string(),
                 overview: collect_components_overview(),
-                hardware: read_hardware_state(),
+                hardware,
+                profile,
             });
         }
 
@@ -981,11 +1019,13 @@ pub async fn install_screen_recorder_stack() -> Result<ComponentActionResult, St
             }
         }
 
+        let (hardware, profile) = emit_live_capabilities_and_hardware(&app_clone);
         Ok(ComponentActionResult {
             ok: true,
             message: "Componentes de grabación de pantalla instalados correctamente.".to_string(),
             overview: collect_components_overview(),
-            hardware: read_hardware_state(),
+            hardware,
+            profile,
         })
     })
     .await
@@ -993,14 +1033,17 @@ pub async fn install_screen_recorder_stack() -> Result<ComponentActionResult, St
 }
 
 #[tauri::command]
-pub async fn install_system_curl() -> Result<ComponentActionResult, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+pub async fn install_system_curl(app: AppHandle) -> Result<ComponentActionResult, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
         if command_exists("curl") {
+            let (hardware, profile) = emit_live_capabilities_and_hardware(&app_clone);
             return Ok(ComponentActionResult {
                 ok: true,
                 message: "curl ya está instalado en el sistema.".to_string(),
                 overview: collect_components_overview(),
-                hardware: read_hardware_state(),
+                hardware,
+                profile,
             });
         }
 
@@ -1031,11 +1074,13 @@ pub async fn install_system_curl() -> Result<ComponentActionResult, String> {
             }
         }
 
+        let (hardware, profile) = emit_live_capabilities_and_hardware(&app_clone);
         Ok(ComponentActionResult {
             ok: true,
             message: "curl instalado correctamente.".to_string(),
             overview: collect_components_overview(),
-            hardware: read_hardware_state(),
+            hardware,
+            profile,
         })
     })
     .await
@@ -1045,6 +1090,17 @@ pub async fn install_system_curl() -> Result<ComponentActionResult, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_outdated_helper_script_reliably() {
+        let bundled = "#!/bin/sh\n# KLEMENTINE_HELPER_VERSION=1.2.0\necho ok\n";
+        assert!(!is_helper_outdated(bundled, bundled));
+        assert!(!is_helper_outdated(
+            "#!/bin/sh\r\n# KLEMENTINE_HELPER_VERSION=1.2.0\r\necho ok\r\n",
+            bundled
+        ));
+        assert!(is_helper_outdated("#!/bin/sh\necho old\n", bundled));
+    }
 
     #[test]
     fn classifies_distro_families_from_os_release() {

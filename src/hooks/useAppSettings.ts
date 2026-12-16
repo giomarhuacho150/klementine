@@ -16,19 +16,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   appearanceMode: "adaptive",
   adaptiveColorIntensity: "vivid",
   windowTransparency: "ambient",
-  showWelcomeOnStart: true,
+  showWelcomeOnStart: false,
   minimizeToTrayOnClose: false,
   pauseWhenHidden: true,
   thermalAlertsEnabled: true,
 };
-
-function isValidInterval(val: unknown): val is TelemetryIntervalMs {
-  return val === 1000 || val === 2000 || val === 3000;
-}
-
-function isValidMotion(val: unknown): val is MotionPreference {
-  return val === "auto" || val === "reduced";
-}
 
 function isValidAppearance(val: unknown): val is AppearanceMode {
   return val === "dark" || val === "light" || val === "adaptive";
@@ -57,12 +49,8 @@ function loadSettings(): AppSettings {
       Omit<AppSettings, "windowTransparency"> & { windowTransparency?: unknown }
     >;
     return {
-      telemetryIntervalMs: isValidInterval(parsed.telemetryIntervalMs)
-        ? parsed.telemetryIntervalMs
-        : DEFAULT_SETTINGS.telemetryIntervalMs,
-      motionPreference: isValidMotion(parsed.motionPreference)
-        ? parsed.motionPreference
-        : DEFAULT_SETTINGS.motionPreference,
+      telemetryIntervalMs: 2000,
+      motionPreference: "auto",
       appearanceMode: isValidAppearance(parsed.appearanceMode)
         ? parsed.appearanceMode
         : DEFAULT_SETTINGS.appearanceMode,
@@ -72,22 +60,13 @@ function loadSettings(): AppSettings {
         ? parsed.adaptiveColorIntensity
         : DEFAULT_SETTINGS.adaptiveColorIntensity,
       windowTransparency: migrateBackdropStyle(parsed.windowTransparency),
-      showWelcomeOnStart:
-        typeof parsed.showWelcomeOnStart === "boolean"
-          ? parsed.showWelcomeOnStart
-          : DEFAULT_SETTINGS.showWelcomeOnStart,
+      showWelcomeOnStart: false,
       minimizeToTrayOnClose:
         typeof parsed.minimizeToTrayOnClose === "boolean"
           ? parsed.minimizeToTrayOnClose
           : DEFAULT_SETTINGS.minimizeToTrayOnClose,
-      pauseWhenHidden:
-        typeof parsed.pauseWhenHidden === "boolean"
-          ? parsed.pauseWhenHidden
-          : DEFAULT_SETTINGS.pauseWhenHidden,
-      thermalAlertsEnabled:
-        typeof parsed.thermalAlertsEnabled === "boolean"
-          ? parsed.thermalAlertsEnabled
-          : DEFAULT_SETTINGS.thermalAlertsEnabled,
+      pauseWhenHidden: true,
+      thermalAlertsEnabled: true,
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -110,12 +89,21 @@ export function useAppSettings() {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (settings.motionPreference === "reduced") {
-      root.classList.add("reduce-motion");
-    } else {
-      root.classList.remove("reduce-motion");
-    }
+    const mq =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    const applyMotion = () => {
+      if (settings.motionPreference === "reduced" || mq?.matches) {
+        root.classList.add("reduce-motion");
+      } else {
+        root.classList.remove("reduce-motion");
+      }
+    };
+    applyMotion();
+    mq?.addEventListener?.("change", applyMotion);
     return () => {
+      mq?.removeEventListener?.("change", applyMotion);
       root.classList.remove("reduce-motion");
     };
   }, [settings.motionPreference]);

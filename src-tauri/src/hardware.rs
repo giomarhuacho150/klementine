@@ -23,6 +23,14 @@ impl PowerModeId {
             Self::Turbo => "turbo",
         }
     }
+
+    pub fn es_label(self) -> &'static str {
+        match self {
+            Self::Quiet => "Silencio",
+            Self::Balanced => "Equilibrado",
+            Self::Turbo => "Turbo",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

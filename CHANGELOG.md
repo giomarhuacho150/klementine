@@ -4,6 +4,40 @@ Todos los cambios notables de **Klementine** se documentan en este archivo.
 
 El formato sigue las convenciones de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado semántico.
 
+## [1.2.0] - 2026-12-16
+
+### Añadido
+
+- **Portada rediseñada a pantalla completa con estética de cristal esmerilado**:
+  - El fondo activo ocupa toda la ventana de borde a borde con una viñeta perimetral sutil para mantener la legibilidad sobre fondos luminosos.
+  - Widgets arrastrables y escalables individualmente (`0.85×` a `1.30×`) desde **Editar portada**, persistidos en coordenadas porcentuales para adaptarse a cualquier tamaño de ventana.
+  - Guías magnéticas de simetría (alineación por bordes, centros, eje del lienzo y espaciado uniforme) con un clic acústico sutil sintetizado mediante Web Audio y control de silencio.
+  - Widgets opcionales `Control CPU` y `Reloj`, además de los 4 principales (`CPU`, `GPU`, `Ventiladores`, `Sistema`).
+- **Controles diarios directos en Portada**:
+  - Tarjeta **CPU** desplegable con selector `Silencio 50%`, `Equilibrado 90%`, `Turbo 100%` e interruptor `Modo Turbo`.
+  - Tarjeta **GPU** desplegable con soporte para sistemas de doble gráfica (GPU dedicada + GPU integrada con frecuencias, estado térmico y respeto estricto al reposo `D3cold`) y degradación limpia en equipos de una sola gráfica.
+  - Tarjeta **Ventiladores** interactiva con lectura RPM en vivo, modos `Auto`, `Brisa`, `Turbo`, `Manual` y deslizador integrado.
+  - Menú flotante de **Perfiles rápidos** en la barra inferior para activar, desactivar, crear, editar o eliminar perfiles sin abrir `Ajustes`.
+- **Nuevo Modo Píldora flotante**:
+  - Ventana transparente rediseñada como una cápsula redondeada de cristal translúcido con CPU, GPU, RPM, cambio rápido de perfil, indicador discreto de grabación y botón de expansión.
+- **Panel `Ajustes` unificado con barra lateral izquierda**:
+  - Modal centrado sobre el fondo difuminado con 4 secciones limpias: **Salud del PC**, **Apariencia**, **Componentes** y **Actualizaciones** (incluyendo la tarjeta **Más proyectos** con enlace a Clementine).
+
+### Cambiado
+
+- **Reducción de ruido visual (~70%)**: eliminadas las gráficas históricas SVG, la matriz individual de núcleos de CPU y la antigua barra superior de 6 pestañas.
+- **Lenguaje más directo y natural**: nombres cotidianos en `Componentes` (`Permisos del sistema`, `Controlador de ventiladores`, `Grabación de pantalla`), filas concisas en `Salud del PC` y eliminación de subtítulos innecesarios.
+- **Limpieza general de referencias de hardware**: todos los nombres de equipo, procesador y gráficas provienen de detección dinámica del sistema con textos genéricos de respaldo.
+
+### Corregido
+
+- **Restauración de ventana y tooltip dinámico en KDE Plasma 6 / Wayland**: `Mostrar Klementine` en la bandeja restaura, desminimiza y enfoca correctamente la ventana principal (saliendo limpiamente de `Modo Píldora` si estaba activo) y el tooltip muestra el perfil y temperatura de CPU en tiempo real.
+- **Instancia única sin iconos duplicados en la bandeja**: integración de `tauri-plugin-single-instance` antes de construir el icono de bandeja con ID fijo y limpieza al salir; volver a abrir Klementine restaura directamente la ventana en `Portada` sin duplicar iconos ni repetir la pantalla de bienvenida.
+- **Sincronización real del estado del hardware**: al iniciar, al restaurar/enfocar la ventana y tras cualquier acción desde la bandeja, el estado se hidrata directamente desde `sysfs` en lugar de asumir valores por defecto.
+- **Recarga en vivo de capacidades y comprobación de versión del asistente**: activar permisos o instalar controladores en `Componentes` desbloquea el control al instante sin reiniciar, y se detecta automáticamente cuando `/usr/local/bin/klementine-helper` necesita actualización con un botón de 1 clic (`Actualizar permisos`).
+- **Desactivación limpia de perfiles rápidos**: pulsar un perfil rápido ya activo lo desactiva y devuelve el equipo a `Equilibrado` + `Auto`; modificar manualmente energía, ventiladores o CPU limpia el resaltado automáticamente.
+- **Salida fiable de `Modo Píldora` y botón maximizar (`□`) en Wayland**: flujo centralizado en Rust que desactiva `always_on_top`, limpia restricciones de tamaño y reactiva `resizable` y `maximizable` antes de restaurar la ventana para que KWin no bloquee el botón de maximizar.
+
 ## [1.1.0] - 2026-12-07
 
 ### Añadido
@@ -107,7 +141,7 @@ El formato sigue las convenciones de [Keep a Changelog](https://keepachangelog.c
   - Nuevo módulo **Estado y frecuencias** en `GPU` junto a una lista proporcionada de aplicaciones en GPU dedicada.
   - Nuevo panel **Detección de hardware y soporte** en `Ajustes` con 4 indicadores de capacidades detectadas y botón directo `Copiar comando de instalación` cuando falta el helper.
   - Distribución vertical proporcionada en `Consejos`.
-- **Auto-detección multi-hardware y tiempo de actividad en Rust (`metrics.rs` / `profile.rs`)**: respaldo automático de solo lectura en `/sys/class/hwmon/hwmon*/fan*_input` para equipos Linux sin `linuwu_sense` (conservando intacto el comportamiento en Acer Nitro) y exposición de `uptimeSecs` desde `/proc/uptime`.
+- **Auto-detección multi-hardware y tiempo de actividad en Rust (`metrics.rs` / `profile.rs`)**: respaldo automático de solo lectura en `/sys/class/hwmon/hwmon*/fan*_input` para equipos Linux sin `linuwu_sense` (conservando intacto el comportamiento en portátiles con driver de ventiladores) y exposición de `uptimeSecs` desde `/proc/uptime`.
 - **Aspas de ventilador vivas**: rotación continua proporcional a las RPM reales en `Portada` y `Ventiladores` respetando el modo `Reducido`.
 - **Atajos de teclado globales, tacómetros radiales, Top 4 procesos y telemetría de apps en GPU dedicada**: navegación `Alt+1`–`Alt+6`, flechas en `Portada`, núcleos híbridos P/E, anillo de VRAM y micro-tarjetas `RAM` / `SSD` / `Batería`.
 

@@ -4,36 +4,39 @@
 
 # Klementine
 
-**Centro de control térmico, monitor de hardware y grabador de pantalla nativo para Linux**
+**Centro de control de hardware, telemetría y grabación de pantalla nativo para Linux**
 
-<sub>v1.1.1 · Wayland y X11 · Rust + Tauri v2 · Licencia MIT</sub>
+<sub>v1.2.0 · Portátiles y sobremesa · Wayland y X11 · Rust + Tauri v2 · Licencia MIT</sub>
 
 <p>
-  <a href="https://giomarhuacho150.github.io/klementine/"><strong>Web oficial</strong></a> ·
-  <a href="https://github.com/giomarhuacho150/klementine/releases/latest"><strong>Descargar v1.1.1</strong></a> ·
+  <a href="https://github.com/giomarhuacho150/klementine/releases/latest"><strong>Descargar v1.2.0</strong></a> ·
   <a href="#instalación"><strong>Instalación</strong></a> ·
-  <a href="#complementos-y-hardware"><strong>Complementos</strong></a> ·
-  <a href="docs/ARCHITECTURE.md"><strong>Arquitectura</strong></a>
+  <a href="#qué-ofrece-v120"><strong>Novedades</strong></a> ·
+  <a href="#módulos-y-compatibilidad"><strong>Compatibilidad</strong></a> ·
+  <a href="CHANGELOG.md"><strong>Historial de cambios</strong></a>
 </p>
 
 </div>
 
 ---
 
-## Vista previa
+## Qué ofrece v1.2.0
 
-<div align="center">
-  <img src="docs/screenshots/carrusel.gif" alt="Recorrido visual de Klementine v1.1.1" width="94%" />
-  <p><sub>Recorrido por las seis vistas de Klementine v1.1.1. Haz clic en cualquier captura inferior para abrirla a tamaño completo o prueba el <a href="https://giomarhuacho150.github.io/klementine/">visor en la web oficial</a>.</sub></p>
-</div>
+Klementine reúne el control térmico, la telemetría esencial y la grabación de pantalla en una interfaz limpia de cristal esmerilado sobre tu propio fondo de pantalla, pensada tanto para portátiles Linux (incluyendo equipos con doble gráfica) como para ordenadores de sobremesa.
 
-| Portada | Ventiladores | CPU |
-| :---: | :---: | :---: |
-| <a href="docs/screenshots/portada.png"><img src="docs/screenshots/portada.png" alt="Portada" width="100%" /></a> | <a href="docs/screenshots/ventiladores.png"><img src="docs/screenshots/ventiladores.png" alt="Ventiladores" width="100%" /></a> | <a href="docs/screenshots/cpu.png"><img src="docs/screenshots/cpu.png" alt="CPU" width="100%" /></a> |
-
-| GPU | Consejos | Ajustes |
-| :---: | :---: | :---: |
-| <a href="docs/screenshots/gpu.png"><img src="docs/screenshots/gpu.png" alt="GPU" width="100%" /></a> | <a href="docs/screenshots/consejos.png"><img src="docs/screenshots/consejos.png" alt="Consejos" width="100%" /></a> | <a href="docs/screenshots/ajustes.png"><img src="docs/screenshots/ajustes.png" alt="Ajustes" width="100%" /></a> |
+- **Portada a pantalla completa:** tu galería local de fondos ocupa toda la ventana de borde a borde, con tarjetas flotantes de cristal esmerilado legibles incluso sobre imágenes claras.
+- **Widgets arrastrables y escalables:** activa **Editar portada** para mostrar u ocultar tarjetas (`CPU`, `GPU`, `Ventiladores`, `Sistema`, `Control CPU`, `Reloj`), recolocarlas libremente con guías magnéticas de simetría y ajustar el tamaño de cada una sin perder sus posiciones al cambiar de resolución.
+- **Control directo sin salir de Portada:**
+  - **CPU desplegable:** consumo, temperatura y acceso directo a `Silencio 50%`, `Equilibrado 90%`, `Turbo 100%` y `Modo Turbo`.
+  - **GPU desplegable:** telemetría unificada para gráfica dedicada e integrada (VRAM, consumo, frecuencias y estado), respetando el reposo profundo `D3cold` en portátiles híbridos y adaptándose limpiamente a equipos con una sola GPU.
+  - **Ventiladores interactivos:** lectura RPM en vivo y cambio inmediato entre `Auto`, `Brisa`, `Turbo` y `Manual` con deslizador en la propia tarjeta.
+  - **Barra inferior con perfiles rápidos:** perfiles de energía, límite de batería al 80%, `Max Fan`, menú flotante de **Perfiles rápidos** editables y botón de grabación.
+- **Modo Píldora flotante:** cápsula translúcida siempre visible con CPU, GPU, RPM, cambio de perfil y control de grabación en un clic.
+- **Ajustes en 4 secciones:**
+  - **Salud del PC:** escaneo real en vivo de batería, almacenamiento SSD/NVMe, estado térmico y procesos en GPU dedicada.
+  - **Apariencia:** modo `Adaptativo`, `Oscuro` o `Claro`, galería local de fondos y opciones esenciales de inicio y bandeja del sistema.
+  - **Componentes:** activación y actualización en 1 clic de permisos del sistema, controlador de ventiladores y grabación de pantalla sin reiniciar la app.
+  - **Actualizaciones:** comprobación directa frente a GitHub Releases.
 
 ---
 
@@ -41,7 +44,7 @@
 
 ### Universal en 1 paso (AppImage)
 
-Funciona en Arch Linux, CachyOS, Fedora, openSUSE, Ubuntu y la mayoría de distribuciones x86_64. Descarga la última versión en `$HOME/.local/bin/Klementine.AppImage`, extrae el icono y crea el acceso en tu menú de aplicaciones:
+Compatible con Arch Linux, CachyOS, Fedora, openSUSE, Ubuntu y la mayoría de distribuciones x86_64. Instala la última versión en `$HOME/.local/bin/Klementine.AppImage`, extrae el icono y crea el acceso en tu menú de aplicaciones:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/giomarhuacho150/klementine/master/scripts/install.sh | bash
@@ -51,10 +54,10 @@ curl -fsSL https://raw.githubusercontent.com/giomarhuacho150/klementine/master/s
 <summary><strong>Debian, Ubuntu y Linux Mint (.deb)</strong></summary>
 <br />
 
-Descarga `Klementine_1.1.1_amd64.deb` desde [GitHub Releases](https://github.com/giomarhuacho150/klementine/releases/latest) e instálalo:
+Descarga `Klementine_1.2.0_amd64.deb` desde [GitHub Releases](https://github.com/giomarhuacho150/klementine/releases/latest) e instálalo:
 
 ```bash
-sudo apt install ./Klementine_1.1.1_amd64.deb
+sudo apt install ./Klementine_1.2.0_amd64.deb
 ```
 
 </details>
@@ -63,69 +66,34 @@ sudo apt install ./Klementine_1.1.1_amd64.deb
 <summary><strong>AppImage manual (sin script)</strong></summary>
 <br />
 
-Descarga `Klementine_1.1.1_amd64.AppImage` desde [GitHub Releases](https://github.com/giomarhuacho150/klementine/releases/latest), dale permisos y ejecútalo:
+Descarga `Klementine_1.2.0_amd64.AppImage` desde [GitHub Releases](https://github.com/giomarhuacho150/klementine/releases/latest), dale permisos de ejecución y ábrelo:
 
 ```bash
-chmod +x Klementine_1.1.1_amd64.AppImage
-./Klementine_1.1.1_amd64.AppImage
+chmod +x Klementine_1.2.0_amd64.AppImage
+./Klementine_1.2.0_amd64.AppImage
 ```
 
-Si usas Gear Lever, puedes arrastrar el `.AppImage` directamente para integrarlo en el menú.
+Si utilizas Gear Lever, puedes arrastrar el `.AppImage` directamente para integrarlo en tu escritorio.
 
 </details>
 
 ---
 
-## Complementos y hardware
+## Módulos y compatibilidad
 
-Klementine funciona de serie en cualquier distribución Linux para telemetría en vivo, diagnóstico local, grabador de pantalla y temas.
+Klementine funciona de serie en cualquier equipo Linux (sobremesa o portátil, Wayland o X11) para telemetría en vivo, diagnóstico de salud, personalización de portada y bandeja del sistema.
 
-Las funciones de control de hardware y grabación se gestionan desde **Ajustes → Componentes** dentro de la propia aplicación, mediante ventana gráfica de contraseña y sin usar la terminal.
+Si el equipo no dispone de controlador de ventiladores o gráfica dedicada, la interfaz se adapta automáticamente sin errores ni controles rotos. Los módulos opcionales se activan desde **Ajustes → Componentes** con diálogo gráfico de contraseña:
 
-| Complemento | Función | Activación |
+| Módulo | Función | Activación |
 | :--- | :--- | :--- |
-| `klementine-helper` + Polkit | Cambia perfiles térmicos, límites de CPU y ventiladores sin pedir contraseña cada vez. | 1 clic en *Ajustes → Componentes* |
-| `linuwu_sense` | Driver de kernel para control de ventiladores y límite de batería al 80% en portátiles compatibles (Acer Nitro / Predator). | 1 clic en *Ajustes → Componentes* |
-| `gpu-screen-recorder` + `ffmpeg` | Grabación de pantalla por hardware en MP4 (pantalla, audio del sistema, micrófono o ambos) y exportación a GIF. | 1 clic en *Ajustes → Componentes* |
-| `nvidia-smi` *(opcional)* | Lectura de temperatura, VRAM, frecuencias y procesos en gráficas NVIDIA respetando el reposo `D3cold`. | Incluido con el driver NVIDIA |
+| **Permisos del sistema** (`klementine-helper` + Polkit) | Aplica perfiles de energía, límites de CPU y ventiladores sin ejecutar la interfaz como `root`, con detección automática de actualizaciones del asistente. | 1 clic en *Ajustes → Componentes* |
+| **Controlador de ventiladores** (`linuwu_sense`) | Control manual de curvas de ventilador y límite de carga de batería al 80% en portátiles con soporte de kernel. | 1 clic en *Ajustes → Componentes* |
+| **Grabación de pantalla** (`gpu-screen-recorder` + `ffmpeg`) | Captura acelerada por hardware en MP4 compatible (`h264`, `yuv420p`) con pausa, audio del sistema o micrófono y acceso rápido a grabaciones. | 1 clic en *Ajustes → Componentes* |
 
 ---
 
-## Qué incluye
-
-<details open>
-<summary><strong>Estética Calma Satinada y Portada</strong></summary>
-<br />
-
-- Modos **Carbón mate**, **Claro mate** y **Adaptativo** según tu fondo de pantalla, con superficies translúcidas y cifras tabulares.
-- Galería local de portadas con fondo predeterminado integrado offline.
-- Control rápido de perfiles (`Silencio`, `Equilibrado`, `Turbo`), límite de batería al 80%, `Max Fan` y **Combinaciones** personalizadas de procesador y ventiladores.
-
-</details>
-
-<details>
-<summary><strong>Ventiladores, CPU y GPU</strong></summary>
-<br />
-
-- **Ventiladores:** modos `Auto`, `Brisa 50%`, `Turbo 100%` y `Manual` (independiente o enlazado) con lectura RPM e historial en vivo.
-- **CPU:** perfiles `Eco`, `Gaming 90%`, `Turbo 100%` y `Manual`, actividad por núcleo (potentes y de ahorro), consumo en vatios y Top 4 de procesos.
-- **GPU:** selector dGPU / iGPU para equipos con doble gráfica, soporte para gráfica única y respeto al estado `D3cold`.
-
-</details>
-
-<details>
-<summary><strong>Grabador GPU, Modo Píldora, Consejos y Actualizador</strong></summary>
-<br />
-
-- **Grabador de pantalla:** captura acelerada por hardware con pausa y acceso rápido a la carpeta desde Portada y desde el **Modo Píldora**.
-- **Consejos:** auditoría local multi-muestra en cinco áreas (*Térmica, Ventilación, Batería, Memoria/Disco y GPU*) con puntuación sobre 100 e informe copiable.
-- **Actualizador:** comprobación directa frente a GitHub Releases desde *Ajustes → Actualizaciones*.
-
-</details>
-
-<details>
-<summary><strong>Compilar desde el código fuente</strong></summary>
-<br />
+## Compilar desde el código fuente
 
 Requisitos: Rust estable, Node.js 20+, `pnpm` y dependencias de sistema de [Tauri v2 para Linux](https://v2.tauri.app/start/prerequisites/).
 
@@ -137,18 +105,16 @@ pnpm install
 # Desarrollo
 pnpm tauri dev
 
-# Tests unitarios de Rust y verificación de frontend
-cargo test --manifest-path src-tauri/Cargo.toml
+# Verificación de frontend y tests de Rust
 pnpm build
+cargo test --manifest-path src-tauri/Cargo.toml
 
-# Empaquetar instaladores (.AppImage y .deb)
+# Empaquetar instaladores para Linux (.deb y .AppImage)
 NO_STRIP=true pnpm tauri build --bundles deb,appimage
 ```
-
-</details>
 
 ---
 
 <div align="center">
-  Distribuido bajo licencia <a href="LICENSE">MIT</a> · <a href="https://github.com/giomarhuacho150">Giomar Huacho</a>
+  Distribuido bajo licencia <a href="LICENSE">MIT</a> · Otros proyectos: <a href="https://github.com/giomarhuacho150/Clementine">Clementine</a>
 </div>

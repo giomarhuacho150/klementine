@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useState } from "react";
 import type {
   CpuLimitMode,
   FanModeId,
@@ -8,9 +8,16 @@ import type {
 } from "../types/system";
 
 const PRESETS_STORAGE_KEY = "klementine.userPresets.v1";
-export const MAX_USER_PRESETS = 3;
+export const MAX_USER_PRESETS = 4;
 
 export const DEFAULT_USER_PRESETS: UserPreset[] = [
+  {
+    id: "preset-gaming",
+    name: "Modo Juego",
+    cpuMode: "gaming",
+    fanMode: "breeze",
+    fanSpeedPct: [50, 50],
+  },
   {
     id: "preset-night",
     name: "Noche silenciosa",
@@ -18,21 +25,18 @@ export const DEFAULT_USER_PRESETS: UserPreset[] = [
     fanMode: "auto",
     fanSpeedPct: [0, 0],
   },
-  {
-    id: "preset-gaming",
-    name: "Sesión juego",
-    cpuMode: "gaming",
-    fanMode: "breeze",
-    fanSpeedPct: [50, 50],
-  },
 ];
 
 function isValidCpuMode(val: unknown): val is CpuLimitMode {
-  return val === "eco" || val === "gaming" || val === "turbo" || val === "custom";
+  return (
+    val === "eco" || val === "gaming" || val === "turbo" || val === "custom"
+  );
 }
 
 function isValidFanMode(val: unknown): val is FanModeId {
-  return val === "auto" || val === "breeze" || val === "turbo" || val === "manual";
+  return (
+    val === "auto" || val === "breeze" || val === "turbo" || val === "manual"
+  );
 }
 
 function sanitizeFanSpeeds(raw: unknown, fanMode: FanModeId): [number, number] {
@@ -64,7 +68,11 @@ function loadUserPresets(): UserPreset[] {
       if (!item || typeof item !== "object") continue;
       const obj = item as Partial<UserPreset>;
       const name = typeof obj.name === "string" ? obj.name.trim() : "";
-      if (!name || !isValidCpuMode(obj.cpuMode) || !isValidFanMode(obj.fanMode)) {
+      if (
+        !name ||
+        !isValidCpuMode(obj.cpuMode) ||
+        !isValidFanMode(obj.fanMode)
+      ) {
         continue;
       }
       const id =
@@ -95,9 +103,9 @@ function loadUserPresets(): UserPreset[] {
 export function formatPresetSummary(preset: UserPreset): string {
   const cpuLabel =
     preset.cpuMode === "eco"
-      ? "Eco"
+      ? "Silencio 50%"
       : preset.cpuMode === "gaming"
-        ? "Gaming 90%"
+        ? "Equilibrado 90%"
         : preset.cpuMode === "turbo"
           ? "Turbo 100%"
           : `CPU ${preset.cpuCustomPct ?? 85}%`;
@@ -108,7 +116,7 @@ export function formatPresetSummary(preset: UserPreset): string {
       : preset.fanMode === "breeze"
         ? "Brisa 50%"
         : preset.fanMode === "turbo"
-          ? "Turbo 100%"
+          ? "Max Fan 100%"
           : preset.fanSpeedPct[0] === preset.fanSpeedPct[1]
             ? `Ventiladores ${preset.fanSpeedPct[0]}%`
             : `Ventiladores ${preset.fanSpeedPct[0]}%/${preset.fanSpeedPct[1]}%`;
@@ -116,7 +124,7 @@ export function formatPresetSummary(preset: UserPreset): string {
   return `${cpuLabel} · ${fanLabel}`;
 }
 
-export function isPresetActive(
+export function doesHardwareMatchPreset(
   preset: UserPreset,
   hardware: HardwareState,
 ): boolean {
@@ -159,16 +167,25 @@ export async function applyUserPresetToHardware(
   return latest;
 }
 
+export async function revertPresetToBalancedAuto(): Promise<HardwareState> {
+  return invoke<HardwareState>("set_power_mode", { mode: "balanced" });
+}
+
 export function useUserPresets() {
   const [presets, setPresets] = useState<UserPreset[]>(loadUserPresets);
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
 
   useEffect(() => {
     try {
       window.localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(presets));
     } catch (err) {
-      console.error("No se pudieron guardar los presets de usuario:", err);
+      console.error("No se pudieron guardar los perfiles rápidos:", err);
     }
   }, [presets]);
+
+  const clearActivePreset = useCallback(() => {
+    setActivePresetId(null);
+  }, []);
 
   const createPreset = useCallback(
     (input: {
@@ -205,82 +222,65 @@ export function useUserPresets() {
     [],
   );
 
-  const saveCurrentAsPreset = useCallback(
-    (rawName: string, hardware: HardwareState): UserPreset | null => {
-      const name = rawName.trim().slice(0, 28);
-      if (!name) return null;
-
-      const created: UserPreset = {
-        id: `preset-${Date.now()}`,
-        name,
-        cpuMode: hardware.cpuLimitMode,
-        cpuCustomPct:
-          hardware.cpuLimitMode === "custom"
-            ? Math.max(50, Math.min(100, hardware.cpuMaxPerfPct))
-            : undefined,
-        fanMode: hardware.fanMode,
-        fanSpeedPct: [hardware.fanSpeedPct[0], hardware.fanSpeedPct[1]],
-      };
-
-      let added = false;
-      setPresets((prev) => {
-        if (prev.length >= MAX_USER_PRESETS) return prev;
-        added = true;
-        return [...prev, created];
-      });
-
-      return added ? created : null;
-    },
-    [],
-  );
-
-  const overwritePresetWithCurrent = useCallback(
-    (id: string, rawName: string, hardware: HardwareState) => {
-      const trimmed = rawName.trim().slice(0, 28);
+  const updatePreset = useCallback(
+    (
+      id: string,
+      input: {
+        name: string;
+        cpuMode: CpuLimitMode;
+        cpuCustomPct?: number;
+        fanMode: FanModeId;
+        fanSpeedPct: [number, number];
+      },
+    ) => {
+      const name = input.name.trim().slice(0, 28);
+      if (!name) return;
       setPresets((prev) =>
         prev.map((p) =>
           p.id === id
             ? {
                 ...p,
-                name: trimmed || p.name,
-                cpuMode: hardware.cpuLimitMode,
+                name,
+                cpuMode: input.cpuMode,
                 cpuCustomPct:
-                  hardware.cpuLimitMode === "custom"
-                    ? Math.max(50, Math.min(100, hardware.cpuMaxPerfPct))
+                  input.cpuMode === "custom"
+                    ? Math.max(
+                        50,
+                        Math.min(100, Math.round(input.cpuCustomPct ?? 85)),
+                      )
                     : undefined,
-                fanMode: hardware.fanMode,
-                fanSpeedPct: [hardware.fanSpeedPct[0], hardware.fanSpeedPct[1]],
+                fanMode: input.fanMode,
+                fanSpeedPct: sanitizeFanSpeeds(
+                  input.fanSpeedPct,
+                  input.fanMode,
+                ),
               }
             : p,
         ),
       );
+      setActivePresetId((curr) => (curr === id ? null : curr));
     },
     [],
   );
 
-  const renamePreset = useCallback((id: string, rawName: string) => {
-    const trimmed = rawName.trim().slice(0, 28);
-    if (!trimmed) return;
-    setPresets((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, name: trimmed } : p)),
-    );
-  }, []);
-
   const deletePreset = useCallback((id: string) => {
     setPresets((prev) => prev.filter((p) => p.id !== id));
+    setActivePresetId((curr) => (curr === id ? null : curr));
   }, []);
 
   const resetPresets = useCallback(() => {
     setPresets(DEFAULT_USER_PRESETS);
+    setActivePresetId(null);
   }, []);
 
   return {
     presets,
+    activePresetId,
+    setActivePresetId,
+    clearActivePreset,
     canAddMore: presets.length < MAX_USER_PRESETS,
     createPreset,
-    saveCurrentAsPreset,
-    overwritePresetWithCurrent,
-    renamePreset,
+    updatePreset,
     deletePreset,
     resetPresets,
   };

@@ -92,6 +92,13 @@ export function useScreenRecorder(
             },
           ),
         );
+        unlisteners.push(
+          await listen("klementine://capabilities-changed", () => {
+            if (!cancelled) {
+              void refreshStatus();
+            }
+          }),
+        );
       } catch {
         // Ignore
       }

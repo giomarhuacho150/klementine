@@ -119,6 +119,8 @@ export interface IntegratedGpuTelemetry {
   powerState: "active" | "suspended" | string;
   currentFreqMhz: number | null;
   maxFreqMhz: number | null;
+  tempC?: number | null;
+  usagePct?: number | null;
 }
 
 export interface GpuTelemetry {
@@ -152,26 +154,6 @@ export interface SystemMetrics {
   gpuDetail: GpuTelemetry;
 }
 
-export interface MetricsHistory {
-  cpuTempC: number[];
-  cpuUsage: number[];
-  cpuFreqGhz: number[];
-  fanCpuRpm: number[];
-  fanGpuRpm: number[];
-  gpuUsage: number[];
-  gpuTempC: number[];
-}
-
-export interface SessionMetricsStats {
-  cpuTempPeak: number;
-  cpuFreqPeak: number;
-  cpuUsageAvg: number;
-  fanCpuMin: number | null;
-  fanCpuMax: number | null;
-  fanGpuMin: number | null;
-  fanGpuMax: number | null;
-}
-
 export interface LocalWallpaper {
   name: string;
   path: string;
@@ -184,40 +166,6 @@ export interface WallpaperSlide {
   localPath?: string;
 }
 
-export interface DriverDiagnostic {
-  moduleName: string;
-  loaded: boolean;
-  nitroV4: boolean | null;
-  interfacePath: string | null;
-  summary: string;
-}
-
-export interface PermissionsDiagnostic {
-  helperPath: string;
-  helperInstalled: boolean;
-  helperExecutable: boolean;
-  policyInstalled: boolean;
-  polkitRuleStatus:
-    | "authorized"
-    | "installed"
-    | "auth_required"
-    | "protected"
-    | "missing"
-    | string;
-  polkitSummary: string;
-}
-
-export interface SystemDiagnostics {
-  appVersion: string;
-  distroName: string;
-  kernelVersion: string;
-  modelName: string;
-  boardName: string;
-  hardwareBackend: HardwareBackend;
-  driver: DriverDiagnostic;
-  permissions: PermissionsDiagnostic;
-}
-
 export type TelemetryIntervalMs = 1000 | 2000 | 3000;
 
 export type MotionPreference = "auto" | "reduced";
@@ -227,8 +175,6 @@ export type AppearanceMode = "dark" | "light" | "adaptive";
 export type AdaptiveColorIntensity = "subtle" | "vivid";
 
 export type WindowTransparency = "solid" | "ambient";
-
-export type FeedbackCategory = "Sugerencia" | "Fallo" | "Comentario";
 
 export interface AppSettings {
   telemetryIntervalMs: TelemetryIntervalMs;
@@ -242,11 +188,11 @@ export interface AppSettings {
   thermalAlertsEnabled: boolean;
 }
 
-export type SettingsSubTab =
-  | "Personalizar"
+export type SettingsSection =
+  | "Salud del PC"
+  | "Apariencia"
   | "Componentes"
-  | "Actualizaciones"
-  | "Comunidad";
+  | "Actualizaciones";
 
 export type UpdateStatus =
   | "update_available"
@@ -332,6 +278,7 @@ export interface ComponentActionResult {
   message: string;
   overview: ComponentsOverview;
   hardware: HardwareState;
+  profile: SystemProfile;
 }
 
 export interface AutostartStatus {
@@ -346,14 +293,6 @@ export interface StartupState {
   miniPillMode: boolean;
   windowVisible: boolean;
 }
-
-export type NavTab =
-  | "Portada"
-  | "Ventiladores"
-  | "CPU"
-  | "GPU"
-  | "Consejos"
-  | "Ajustes";
 
 export type FindingSeverity = "critical" | "improvable" | "optimal";
 

@@ -228,6 +228,8 @@ pub struct IntegratedGpuTelemetry {
     pub power_state: String, // "active" | "suspended"
     pub current_freq_mhz: Option<u32>,
     pub max_freq_mhz: Option<u32>,
+    pub temp_c: Option<f32>,
+    pub usage_pct: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1093,9 +1095,11 @@ pub(crate) fn read_integrated_gpu_telemetry(gpu: &DetectedGpu) -> IntegratedGpuT
         "active".to_string()
     };
 
-    // Read Intel i915/xe or DRM frequency if exposed without root
+    // Read Intel i915/xe or AMD DRM frequency, usage and temperature if exposed without root
     let mut current_freq_mhz: Option<u32> = None;
     let mut max_freq_mhz: Option<u32> = None;
+    let mut temp_c: Option<f32> = None;
+    let mut usage_pct: Option<f32> = None;
 
     if let Ok(entries) = fs::read_dir("/sys/class/drm") {
         for entry in entries.flatten() {
@@ -1115,10 +1119,30 @@ pub(crate) fn read_integrated_gpu_telemetry(gpu: &DetectedGpu) -> IntegratedGpuT
 
             current_freq_mhz = read_trimmed(entry.path().join("gt_act_freq_mhz"))
                 .or_else(|| read_trimmed(entry.path().join("gt_cur_freq_mhz")))
+                .or_else(|| read_trimmed(dev_link.join("tile0/gt0/freq0/act_freq")))
+                .or_else(|| read_trimmed(dev_link.join("tile0/gt0/freq0/cur_freq")))
                 .and_then(|v| v.parse::<u32>().ok());
             max_freq_mhz = read_trimmed(entry.path().join("gt_max_freq_mhz"))
                 .or_else(|| read_trimmed(entry.path().join("gt_RP0_freq_mhz")))
+                .or_else(|| read_trimmed(dev_link.join("tile0/gt0/freq0/max_freq")))
                 .and_then(|v| v.parse::<u32>().ok());
+            usage_pct = read_trimmed(dev_link.join("gpu_busy_percent"))
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|v| v.is_finite() && (0.0..=100.0).contains(v));
+
+            if let Ok(hwmons) = fs::read_dir(dev_link.join("hwmon")) {
+                for hw in hwmons.flatten() {
+                    if let Some(milli) = read_trimmed(hw.path().join("temp1_input"))
+                        .and_then(|v| v.parse::<i64>().ok())
+                    {
+                        let c = milli as f32 / 1000.0;
+                        if (1.0..=125.0).contains(&c) {
+                            temp_c = Some((c * 10.0).round() / 10.0);
+                            break;
+                        }
+                    }
+                }
+            }
             break;
         }
     }
@@ -1131,6 +1155,8 @@ pub(crate) fn read_integrated_gpu_telemetry(gpu: &DetectedGpu) -> IntegratedGpuT
         power_state,
         current_freq_mhz,
         max_freq_mhz,
+        temp_c,
+        usage_pct,
     }
 }
 
