@@ -16,7 +16,6 @@ import { useUpdateChecker } from "./hooks/useUpdateChecker";
 import {
   applyUserPresetToHardware,
   doesHardwareMatchPreset,
-  formatPresetSummary,
   revertPresetToBalancedAuto,
   useUserPresets,
 } from "./hooks/useUserPresets";
@@ -444,7 +443,7 @@ export default function App() {
         const updated = await invoke<HardwareState>("set_power_mode", { mode });
         syncHardwareState(updated);
         if (!isMonitoringPaused) await refreshMetrics();
-        handleHardwareNotice(`Perfil ${formatPowerModeEs(mode)} aplicado.`);
+        handleHardwareNotice(`Perfil ${formatPowerModeEs(mode)} activo`);
       } catch (err) {
         handleHardwareNotice(formatInvokeError(err));
       }
@@ -470,11 +469,11 @@ export default function App() {
         if (!isMonitoringPaused) await refreshMetrics();
         const label =
           mode === "eco"
-            ? "Silencio (50%)"
+            ? "Silencio"
             : mode === "gaming"
-              ? "Equilibrado (90%)"
-              : "Turbo (100%)";
-        handleHardwareNotice(`Modo ${label} aplicado.`);
+              ? "Equilibrado"
+              : "Turbo";
+        handleHardwareNotice(`CPU en ${label}`);
       } catch (err) {
         handleHardwareNotice(formatInvokeError(err));
       }
@@ -522,10 +521,10 @@ export default function App() {
       const pct = mode === "auto" ? 0 : mode === "breeze" ? 50 : 100;
       const label =
         mode === "auto"
-          ? "Ventiladores ajustados a Auto."
+          ? "Ventiladores en Auto"
           : mode === "breeze"
-            ? "Ventiladores ajustados a Brisa (50%)."
-            : "Ventiladores ajustados a Max Fan (100%).";
+            ? "Ventiladores al 50% (Brisa)"
+            : "Max Fan activado";
       await handleSetFanSpeeds(pct, pct, label);
     },
     [handleSetFanSpeeds],
@@ -541,8 +540,8 @@ export default function App() {
       if (!isMonitoringPaused) await refreshMetrics();
       handleHardwareNotice(
         nextEnabled
-          ? "Batería limitada al 80%."
-          : "Límite de batería al 80% desactivado.",
+          ? "Límite de carga al 80% activado"
+          : "Límite de carga al 80% desactivado",
       );
     } catch (err) {
       handleHardwareNotice(formatInvokeError(err));
@@ -565,9 +564,7 @@ export default function App() {
       syncHardwareState(updated);
       if (!isMonitoringPaused) await refreshMetrics();
       handleHardwareNotice(
-        nextEnabled
-          ? "Max Fan activado (100%)."
-          : "Max Fan desactivado · Ventiladores en Auto.",
+        nextEnabled ? "Max Fan activado" : "Ventiladores en Auto",
       );
     } catch (err) {
       handleHardwareNotice(formatInvokeError(err));
@@ -594,17 +591,13 @@ export default function App() {
           syncHardwareState(updated);
           clearActivePreset();
           if (!isMonitoringPaused) await refreshMetrics();
-          handleHardwareNotice(
-            `«${preset.name}» desactivado · Vuelto a Equilibrado y Auto.`,
-          );
+          handleHardwareNotice(`${preset.name} desactivado · Equilibrado`);
         } else {
           const updated = await applyUserPresetToHardware(preset, canControlFans);
           syncHardwareState(updated);
           setActivePresetId(preset.id);
           if (!isMonitoringPaused) await refreshMetrics();
-          handleHardwareNotice(
-            `«${preset.name}» activado (${formatPresetSummary(preset)}).`,
-          );
+          handleHardwareNotice(`${preset.name} activo`);
         }
       } catch (err) {
         handleHardwareNotice(formatInvokeError(err));
@@ -652,11 +645,11 @@ export default function App() {
       setManualPaused(false);
       setAutoPausedOnStart(false);
       if (windowHiddenRef.current) setForceRunWhileHidden(true);
-      handleHardwareNotice("Lectura de sensores reanudada.");
+      handleHardwareNotice("Sensores reanudados");
     } else {
       setManualPaused(true);
       setForceRunWhileHidden(false);
-      handleHardwareNotice("Lectura de sensores en pausa.");
+      handleHardwareNotice("Sensores en pausa");
     }
   }, [handleHardwareNotice, isMonitoringPaused]);
 

@@ -29,9 +29,9 @@ interface AppearanceSectionProps {
 }
 
 const THEME_OPTIONS: SegmentedOption<AppearanceMode>[] = [
-  { id: "adaptive", label: "Adaptativo", title: "Extrae el acento de tu fondo activo" },
-  { id: "dark", label: "Oscuro", title: "Cristal oscuro neutro" },
-  { id: "light", label: "Claro", title: "Cristal luminoso de alto contraste" },
+  { id: "adaptive", label: "Adaptativo", title: "Color según el fondo" },
+  { id: "dark", label: "Oscuro", title: "Tema oscuro" },
+  { id: "light", label: "Claro", title: "Tema claro" },
 ];
 
 const INTENSITY_OPTIONS: SegmentedOption<AdaptiveColorIntensity>[] = [
@@ -40,8 +40,8 @@ const INTENSITY_OPTIONS: SegmentedOption<AdaptiveColorIntensity>[] = [
 ];
 
 const GLASS_OPTIONS: SegmentedOption<WindowTransparency>[] = [
-  { id: "ambient", label: "Translúcido", title: "Cristal esmerilado ligero" },
-  { id: "solid", label: "Sólido", title: "Cristal denso de máxima legibilidad" },
+  { id: "ambient", label: "Translúcido", title: "Cristal translúcido" },
+  { id: "solid", label: "Sólido", title: "Mayor opacidad" },
 ];
 
 export function AppearanceSection({
@@ -88,26 +88,26 @@ export function AppearanceSection({
           {settings.appearanceMode === "adaptive" ? (
             <div className="flex flex-col gap-1">
               <span className="text-[11.5px] text-[var(--km-text-muted)]">
-                Acento adaptativo
+                Intensidad
               </span>
               <SegmentedControl
                 options={INTENSITY_OPTIONS}
                 value={settings.adaptiveColorIntensity}
                 onChange={onChangeAdaptiveColorIntensity}
-                ariaLabel="Intensidad del acento adaptativo"
+                ariaLabel="Intensidad del acento"
               />
             </div>
           ) : null}
 
           <div className="flex flex-col gap-1">
             <span className="text-[11.5px] text-[var(--km-text-muted)]">
-              Superficie de cristal
+              Transparencia
             </span>
             <SegmentedControl
               options={GLASS_OPTIONS}
               value={settings.windowTransparency}
               onChange={onChangeWindowTransparency}
-              ariaLabel="Superficie de cristal"
+              ariaLabel="Transparencia"
             />
           </div>
         </div>
@@ -118,7 +118,7 @@ export function AppearanceSection({
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 className="m-0 text-[14.5px] font-semibold text-[var(--km-text-heading)]">
-              Galería de fondos
+              Fondo de pantalla
             </h3>
             <p className="mt-0.5 mb-0 truncate text-[11.5px] text-[var(--km-text-secondary)]">
               {folderName
@@ -179,12 +179,12 @@ export function AppearanceSection({
       {/* Sistema y segundo plano: los 3 interruptores esenciales sin scroll */}
       <div className="km-glass-card flex flex-col gap-2 p-4">
         <h3 className="m-0 text-[14.5px] font-semibold text-[var(--km-text-heading)]">
-          Sistema y segundo plano
+          Inicio y bandeja
         </h3>
 
         <MatteSwitch
           label="Iniciar con el sistema"
-          title="Abre Klementine automáticamente al iniciar sesión"
+          title="Abrir al iniciar sesión"
           enabled={autostart.enabled}
           disabled={autostartBusy}
           onToggle={() => onToggleAutostart(!autostart.enabled)}
@@ -193,7 +193,7 @@ export function AppearanceSection({
 
         <MatteSwitch
           label="Minimizar a la bandeja al cerrar"
-          title="Al pulsar × la aplicación sigue activa en el icono de la bandeja"
+          title="Seguir en la bandeja al cerrar la ventana"
           enabled={settings.minimizeToTrayOnClose}
           onToggle={() =>
             onToggleMinimizeToTray(!settings.minimizeToTrayOnClose)
@@ -203,7 +203,7 @@ export function AppearanceSection({
 
         <MatteSwitch
           label="Iniciar minimizado en la bandeja"
-          title="Arranca directamente en la bandeja del sistema al iniciar sesión"
+          title="Arrancar oculto en la bandeja al iniciar sesión"
           enabled={autostart.enabled && autostart.startMinimized}
           disabled={autostartBusy || !autostart.enabled}
           onToggle={() => onToggleStartMinimized(!autostart.startMinimized)}

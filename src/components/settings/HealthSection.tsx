@@ -273,14 +273,14 @@ export function HealthSection({
                 {scanning
                   ? "Analizando equipo…"
                   : report
-                    ? `Estado general: ${report.overallLabel}`
-                    : "Diagnóstico en vivo"}
+                    ? `Estado: ${report.overallLabel}`
+                    : "Diagnóstico"}
               </h3>
-              <p className="m-0 text-[12.5px] text-[var(--km-text-secondary)]">
-                {scanning
-                  ? "Comprobando sensores y batería"
-                  : "Batería, disco, temperatura y gráfica."}
-              </p>
+              {scanning ? (
+                <p className="m-0 text-[12.5px] text-[var(--km-text-secondary)]">
+                  {progress?.label ?? "Comprobando sensores"}
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -290,7 +290,7 @@ export function HealthSection({
             onClick={() => void runScan()}
             className="km-active-pill matte-press-sm shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[12px] font-medium disabled:opacity-55"
           >
-            {scanning ? "Escaneando…" : "Volver a escanear"}
+            {scanning ? "Analizando…" : "Analizar"}
           </button>
         </div>
 
@@ -315,7 +315,7 @@ export function HealthSection({
           </div>
           <div className="rounded-[14px] border border-[var(--km-border-soft)] bg-black/15 px-3.5 py-2.5">
             <span className="block text-[11px] text-[var(--km-text-muted)]">
-              Disco SSD/NVMe
+              Disco
             </span>
             <span className="font-mono-num text-[14px] font-semibold text-[var(--km-text-heading)]">
               {Math.round(metrics.ssdUsagePercent)}% usado
@@ -323,7 +323,7 @@ export function HealthSection({
           </div>
           <div className="rounded-[14px] border border-[var(--km-border-soft)] bg-black/15 px-3.5 py-2.5">
             <span className="block text-[11px] text-[var(--km-text-muted)]">
-              Térmica CPU
+              CPU
             </span>
             <span className="font-mono-num block text-[14px] leading-tight font-semibold text-[var(--km-text-heading)]">
               {Math.round(metrics.cpuTempC)}°C
@@ -334,7 +334,7 @@ export function HealthSection({
           </div>
           <div className="rounded-[14px] border border-[var(--km-border-soft)] bg-black/15 px-3.5 py-2.5">
             <span className="block text-[11px] text-[var(--km-text-muted)]">
-              Procesos GPU
+              GPU
             </span>
             <span className="block truncate text-[13.5px] font-semibold text-[var(--km-text-heading)]">
               {gpuProcessLabel}

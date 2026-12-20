@@ -1,6 +1,6 @@
 #!/bin/sh
 # klementine-helper — Privileged sysfs writer for compatible Linux laptops
-# KLEMENTINE_HELPER_VERSION=1.2.0
+# KLEMENTINE_HELPER_VERSION=1.3.0
 # Executed exclusively via pkexec with strict subcommand and range validation.
 
 set -eu
@@ -10,8 +10,15 @@ umask 022
 
 NITRO_DIR="/sys/devices/platform/acer-wmi/nitro_sense"
 PREDATOR_DIR="/sys/devices/platform/acer-wmi/predator_sense"
+ACER_HWMON_BASE="/sys/devices/platform/acer-wmi/hwmon"
+PLATFORM_PROFILE="/sys/firmware/acpi/platform_profile"
+PLATFORM_PROFILE_CHOICES="/sys/firmware/acpi/platform_profile_choices"
+LINUWU_NITRO_V4="/sys/module/linuwu_sense/parameters/nitro_v4"
+DMI_PRODUCT="/sys/devices/virtual/dmi/id/product_name"
 INTEL_PSTATE_DIR="/sys/devices/system/cpu/intel_pstate"
 CPUFREQ_BOOST="/sys/devices/system/cpu/cpufreq/boost"
+STATE_DIR="/run/klementine"
+FAN_MODE_FILE="/run/klementine/fan_mode"
 
 resolve_acer_dir() {
     if [ -d "$NITRO_DIR" ]; then
@@ -41,8 +48,215 @@ write_if_writable() {
     fi
 }
 
-# Unificado con set_cpu_profile() de nitro.sh:
-# Escribe siempre los 4 nodos juntos:
+write_fan_mode_marker() {
+    marker_val="$1"
+    if [ -d /run ] && [ -w /run ]; then
+        if [ ! -d "$STATE_DIR" ]; then
+            mkdir -p "$STATE_DIR" 2>/dev/null || return 0
+            chmod 0755 "$STATE_DIR" 2>/dev/null || true
+        fi
+        tmp_marker="$STATE_DIR/.fan_mode.$$"
+        if printf '%s\n' "$marker_val" > "$tmp_marker" 2>/dev/null; then
+            chmod 0644 "$tmp_marker" 2>/dev/null || true
+            mv -f "$tmp_marker" "$FAN_MODE_FILE" 2>/dev/null || rm -f "$tmp_marker" 2>/dev/null || true
+        fi
+    fi
+}
+
+read_real_cpu_temp_c() {
+    best_c=0
+    for hw in /sys/class/hwmon/hwmon*; do
+        [ -r "$hw/name" ] || continue
+        chip=$(cat "$hw/name" 2>/dev/null || printf '')
+        case "$chip" in
+            coretemp|k10temp|zenpower|cpu_thermal)
+                for tfile in "$hw"/temp*_input; do
+                    [ -r "$tfile" ] || continue
+                    raw_t=$(cat "$tfile" 2>/dev/null || printf '0')
+                    case "$raw_t" in ''|*[!0-9-]*) continue ;; esac
+                    case "$raw_t" in -*) continue ;; esac
+                    if [ "$raw_t" -ge 1000 ] && [ "$raw_t" -le 130000 ]; then
+                        deg=$(( raw_t / 1000 ))
+                        lbl_file="${tfile%_input}_label"
+                        if [ -r "$lbl_file" ]; then
+                            lbl=$(cat "$lbl_file" 2>/dev/null || printf '')
+                            case "$lbl" in
+                                Package*|Tctl*|Tdie*)
+                                    printf '%s' "$deg"
+                                    return 0
+                                    ;;
+                            esac
+                        fi
+                        if [ "$deg" -gt "$best_c" ]; then
+                            best_c="$deg"
+                        fi
+                    fi
+                done
+                ;;
+        esac
+    done
+    if [ "$best_c" -gt 0 ]; then
+        printf '%s' "$best_c"
+    else
+        printf '50'
+    fi
+}
+
+is_on_ac_power() {
+    found_mains=0
+    for psy in /sys/class/power_supply/*; do
+        [ -r "$psy/type" ] || continue
+        ptype=$(cat "$psy/type" 2>/dev/null || printf '')
+        if [ "$ptype" = "Mains" ] && [ -r "$psy/online" ]; then
+            found_mains=1
+            online=$(cat "$psy/online" 2>/dev/null || printf '1')
+            if [ "$online" = "1" ]; then
+                return 0
+            fi
+        fi
+    done
+    if [ "$found_mains" -eq 0 ]; then
+        return 0
+    fi
+    return 1
+}
+
+# Detecta equipos Acer Nitro V15/V16 / nitro_v4 donde escribir 0,0 en fan_speed
+# envía WMI 0x410009 sin perfil EC activo o con registros térmicos WMI congelados
+# (temp1=25000, temp2=0), dejando las turbinas en 0 RPM incluso bajo carga alta.
+is_ec_zero_auto_unsafe() {
+    if [ -r "$DMI_PRODUCT" ]; then
+        prod=$(cat "$DMI_PRODUCT" 2>/dev/null || printf '')
+        case "$prod" in
+            *"Nitro ANV15"*|*"Nitro ANV16"*|*"Nitro AN515-54"*)
+                return 0
+                ;;
+        esac
+    fi
+
+    if [ -d "$NITRO_DIR" ] && [ -r "$LINUWU_NITRO_V4" ]; then
+        nv4=$(cat "$LINUWU_NITRO_V4" 2>/dev/null || printf '')
+        case "$nv4" in
+            Y|y|1)
+                if [ ! -e "$PLATFORM_PROFILE" ]; then
+                    return 0
+                fi
+                ;;
+        esac
+    fi
+
+    if [ -d "$ACER_HWMON_BASE" ]; then
+        for ahw in "$ACER_HWMON_BASE"/hwmon*; do
+            [ -r "$ahw/temp1_input" ] && [ -r "$ahw/temp2_input" ] || continue
+            t1=$(cat "$ahw/temp1_input" 2>/dev/null || printf '')
+            t2=$(cat "$ahw/temp2_input" 2>/dev/null || printf '')
+            if [ "$t1" = "25000" ] && [ "$t2" = "0" ]; then
+                real_c=$(read_real_cpu_temp_c)
+                if [ "$real_c" -ge 36 ]; then
+                    return 0
+                fi
+            fi
+        done
+    fi
+
+    return 1
+}
+
+compute_safe_auto_pct() {
+    cpu_c="$1"
+    if [ "$cpu_c" -ge 83 ]; then
+        printf '80'
+    elif [ "$cpu_c" -ge 75 ]; then
+        printf '65'
+    elif [ "$cpu_c" -ge 66 ]; then
+        printf '50'
+    elif [ "$cpu_c" -ge 56 ]; then
+        printf '35'
+    else
+        printf '25'
+    fi
+}
+
+# Sincroniza /sys/firmware/acpi/platform_profile cuando el driver lo expone,
+# respetando las opciones soportadas y la restricción de batería en linuwu_sense.
+sync_platform_profile() {
+    desired="$1"
+    [ -w "$PLATFORM_PROFILE" ] || return 0
+
+    choices=""
+    if [ -r "$PLATFORM_PROFILE_CHOICES" ]; then
+        choices=$(cat "$PLATFORM_PROFILE_CHOICES" 2>/dev/null || printf '')
+    fi
+
+    on_ac=0
+    if is_on_ac_power; then
+        on_ac=1
+    fi
+
+    candidate=""
+    case "$desired" in
+        quiet)
+            if [ "$on_ac" -eq 1 ]; then
+                for opt in quiet low-power balanced; do
+                    case " $choices " in
+                        "  "|*" $opt "*) candidate="$opt"; break ;;
+                    esac
+                done
+            else
+                for opt in low-power balanced; do
+                    case " $choices " in
+                        "  "|*" $opt "*) candidate="$opt"; break ;;
+                    esac
+                done
+            fi
+            ;;
+        balanced)
+            for opt in balanced balanced-performance; do
+                case " $choices " in
+                    "  "|*" $opt "*) candidate="$opt"; break ;;
+                esac
+            done
+            ;;
+        turbo|performance)
+            if [ "$on_ac" -eq 1 ]; then
+                for opt in performance balanced-performance balanced; do
+                    case " $choices " in
+                        "  "|*" $opt "*) candidate="$opt"; break ;;
+                    esac
+                done
+            else
+                candidate="balanced"
+            fi
+            ;;
+    esac
+
+    if [ -n "$candidate" ]; then
+        printf '%s' "$candidate" > "$PLATFORM_PROFILE" 2>/dev/null || true
+    fi
+}
+
+restore_auto_fans() {
+    profile_hint="${1:-balanced}"
+    acer_dir="$(resolve_acer_dir)"
+
+    sync_platform_profile "$profile_hint"
+
+    if [ -z "$acer_dir" ] || [ ! -e "$acer_dir/fan_speed" ]; then
+        return 0
+    fi
+
+    if is_ec_zero_auto_unsafe; then
+        cpu_c="$(read_real_cpu_temp_c)"
+        safe_pct="$(compute_safe_auto_pct "$cpu_c")"
+        printf '%s,%s' "$safe_pct" "$safe_pct" > "$acer_dir/fan_speed"
+        write_fan_mode_marker "auto:${safe_pct},${safe_pct}"
+    else
+        printf '0,0' > "$acer_dir/fan_speed"
+        write_fan_mode_marker "auto:0,0"
+    fi
+}
+
+# Escribe siempre los 4 nodos de CPU juntos:
 #   1) intel_pstate/no_turbo
 #   2) intel_pstate/max_perf_pct (respaldo scaling_max_freq solo si no hay intel_pstate)
 #   3) cpufreq/boost (si existe)
@@ -213,6 +427,57 @@ case "$cmd" in
         printf '%s' "$val" > "$acer_dir/battery_limiter"
         ;;
 
+    fan-auto)
+        hint="${2:-balanced}"
+        case "$hint" in
+            quiet|balanced|turbo|performance) ;;
+            *)
+                echo "Perfil inválido para fan-auto (esperado: quiet, balanced o performance)" >&2
+                exit 2
+                ;;
+        esac
+        acer_dir="$(resolve_acer_dir)"
+        if [ -z "$acer_dir" ] || [ ! -e "$acer_dir/fan_speed" ]; then
+            if [ ! -w "$PLATFORM_PROFILE" ]; then
+                echo "Nodo fan_speed no disponible en este equipo" >&2
+                exit 3
+            fi
+        fi
+        restore_auto_fans "$hint"
+        ;;
+
+    fan-auto-step)
+        cpu_pct="${2:-}"
+        gpu_pct="${3:-}"
+        if ! is_uint_in_range "$cpu_pct" 15 100 || ! is_uint_in_range "$gpu_pct" 15 100; then
+            echo "Valores inválidos para fan-auto-step (esperado: 15..100 15..100)" >&2
+            exit 2
+        fi
+        acer_dir="$(resolve_acer_dir)"
+        if [ -z "$acer_dir" ] || [ ! -e "$acer_dir/fan_speed" ]; then
+            echo "Nodo fan_speed no disponible en este equipo" >&2
+            exit 3
+        fi
+        printf '%s,%s' "$cpu_pct" "$gpu_pct" > "$acer_dir/fan_speed"
+        write_fan_mode_marker "auto:${cpu_pct},${gpu_pct}"
+        ;;
+
+    fan-watchdog)
+        cpu_pct="${2:-}"
+        gpu_pct="${3:-}"
+        if ! is_uint_in_range "$cpu_pct" 35 100 || ! is_uint_in_range "$gpu_pct" 35 100; then
+            echo "Valores inválidos para fan-watchdog (esperado: 35..100 35..100)" >&2
+            exit 2
+        fi
+        acer_dir="$(resolve_acer_dir)"
+        if [ -z "$acer_dir" ] || [ ! -e "$acer_dir/fan_speed" ]; then
+            echo "Nodo fan_speed no disponible en este equipo" >&2
+            exit 3
+        fi
+        printf '%s,%s' "$cpu_pct" "$gpu_pct" > "$acer_dir/fan_speed"
+        write_fan_mode_marker "watchdog:${cpu_pct},${gpu_pct}"
+        ;;
+
     fan-speed)
         cpu_pct="${2:-}"
         gpu_pct="${3:-}"
@@ -225,7 +490,16 @@ case "$cmd" in
             echo "Nodo fan_speed no disponible en este equipo" >&2
             exit 3
         fi
-        printf '%s,%s' "$cpu_pct" "$gpu_pct" > "$acer_dir/fan_speed"
+        if [ "$cpu_pct" -eq 0 ] && [ "$gpu_pct" -eq 0 ]; then
+            restore_auto_fans "balanced"
+        else
+            if is_ec_zero_auto_unsafe; then
+                [ "$cpu_pct" -eq 0 ] && cpu_pct=25
+                [ "$gpu_pct" -eq 0 ] && gpu_pct=25
+            fi
+            printf '%s,%s' "$cpu_pct" "$gpu_pct" > "$acer_dir/fan_speed"
+            write_fan_mode_marker "manual:${cpu_pct},${gpu_pct}"
+        fi
         ;;
 
     power-mode)
@@ -234,20 +508,18 @@ case "$cmd" in
         case "$mode" in
             quiet)
                 apply_named_cpu_profile "eco"
-                if [ -n "$acer_dir" ] && [ -e "$acer_dir/fan_speed" ]; then
-                    printf '0,0' > "$acer_dir/fan_speed"
-                fi
+                restore_auto_fans "quiet"
                 ;;
             balanced)
                 apply_named_cpu_profile "gaming"
-                if [ -n "$acer_dir" ] && [ -e "$acer_dir/fan_speed" ]; then
-                    printf '0,0' > "$acer_dir/fan_speed"
-                fi
+                restore_auto_fans "balanced"
                 ;;
             turbo)
                 apply_named_cpu_profile "turbo"
+                sync_platform_profile "turbo"
                 if [ -n "$acer_dir" ] && [ -e "$acer_dir/fan_speed" ]; then
                     printf '80,80' > "$acer_dir/fan_speed"
+                    write_fan_mode_marker "manual:80,80"
                 fi
                 ;;
             *)
@@ -262,6 +534,7 @@ case "$cmd" in
         case "$mode" in
             quiet|balanced|performance)
                 apply_named_cpu_profile "$mode"
+                sync_platform_profile "$mode"
                 ;;
             *)
                 echo "Perfil de energía inválido (esperado: quiet, balanced o performance)" >&2
@@ -288,7 +561,7 @@ case "$cmd" in
         ;;
 
     *)
-        echo "Uso: klementine-helper {battery-limiter <0|1> | fan-speed <0..100> <0..100> | power-mode <quiet|balanced|turbo> | power-profile <quiet|balanced|performance> | cpu-limit <eco|gaming|turbo|custom 50..100>}" >&2
+        echo "Uso: klementine-helper {battery-limiter <0|1> | fan-auto [quiet|balanced|performance] | fan-auto-step <15..100> <15..100> | fan-watchdog <35..100> <35..100> | fan-speed <0..100> <0..100> | power-mode <quiet|balanced|turbo> | power-profile <quiet|balanced|performance> | cpu-limit <eco|gaming|turbo|custom 50..100>}" >&2
         exit 2
         ;;
 esac

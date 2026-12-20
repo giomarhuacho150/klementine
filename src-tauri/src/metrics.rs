@@ -1088,6 +1088,36 @@ fn read_pci_runtime_status(pci_address: &str) -> String {
         .unwrap_or_else(|| "active".to_string())
 }
 
+/// Lee únicamente la temperatura de la GPU dedicada si está despierta (sin despertar jamás D3cold
+/// ni consultar procesos activos), pensado para el watchdog térmico ligero en segundo plano.
+pub(crate) fn read_quick_dgpu_temp_if_awake(gpu: Option<&DetectedGpu>) -> (f32, bool) {
+    let Some(gpu) = gpu else {
+        return (0.0, true);
+    };
+    if read_pci_runtime_status(&gpu.pci_address) == "suspended" {
+        return (0.0, true);
+    }
+    if gpu.vendor == "NVIDIA" {
+        if let Some(stdout) = run_command_with_timeout(
+            "nvidia-smi",
+            &[
+                "--query-gpu=temperature.gpu",
+                "--format=csv,noheader,nounits",
+            ],
+            Duration::from_millis(500),
+        ) {
+            if let Some(temp) = stdout
+                .lines()
+                .find_map(|l| l.trim().parse::<f32>().ok())
+                .filter(|v| v.is_finite() && (0.0..=130.0).contains(v))
+            {
+                return (temp, false);
+            }
+        }
+    }
+    (0.0, false)
+}
+
 pub(crate) fn read_integrated_gpu_telemetry(gpu: &DetectedGpu) -> IntegratedGpuTelemetry {
     let power_state = if read_pci_runtime_status(&gpu.pci_address) == "suspended" {
         "suspended".to_string()

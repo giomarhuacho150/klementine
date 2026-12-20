@@ -1,54 +1,57 @@
 import { useCallback, useEffect, useState } from "react";
 
-export type PortadaWidgetId =
-  | "cpu"
-  | "gpu"
-  | "fans"
-  | "system"
-  | "cpuControl"
-  | "clock";
+export type PortadaWidgetId = "cpu" | "gpu" | "fans" | "system" | "clock";
 
 export const MIN_WIDGET_SCALE = 0.85;
-export const MAX_WIDGET_SCALE = 1.3;
+export const MAX_WIDGET_SCALE = 1.25;
 export const WIDGET_SCALE_STEP = 0.05;
 
 export interface WidgetPlacement {
   visible: boolean;
-  /** Fracción 0..1 del recorrido horizontal seguro (canvasW - scaledW) */
+  /** Coordenada horizontal normalizada (0..1 respecto al ancho del lienzo para el borde izquierdo, o 1 = pegado a la derecha) */
   xPct: number;
-  /** Fracción 0..1 del recorrido vertical seguro (canvasH - scaledH) */
+  /** Coordenada vertical normalizada (0..1 respecto al alto del lienzo para el borde superior) */
   yPct: number;
-  /** Escala individual de la tarjeta (0.85..1.30, por defecto 1) */
+  /** Escala individual de la tarjeta (0.85..1.25, por defecto 1) */
   scale: number;
 }
 
 export interface PortadaLayoutState {
   customized: boolean;
   snapSoundEnabled: boolean;
+  order: PortadaWidgetId[];
   widgets: Record<PortadaWidgetId, WidgetPlacement>;
 }
 
-const STORAGE_KEY = "klementine.portadaLayout.v1";
+const STORAGE_KEY = "klementine.portadaLayout.v2";
+const LEGACY_STORAGE_KEY = "klementine.portadaLayout.v1";
 
 export const WIDGET_CATALOG: { id: PortadaWidgetId; label: string }[] = [
   { id: "cpu", label: "CPU" },
   { id: "gpu", label: "GPU" },
   { id: "fans", label: "Ventiladores" },
   { id: "system", label: "Sistema" },
-  { id: "cpuControl", label: "Control CPU" },
   { id: "clock", label: "Reloj" },
+];
+
+export const DEFAULT_WIDGET_ORDER: PortadaWidgetId[] = [
+  "cpu",
+  "gpu",
+  "fans",
+  "system",
+  "clock",
 ];
 
 export const DEFAULT_PORTADA_LAYOUT: PortadaLayoutState = {
   customized: false,
   snapSoundEnabled: true,
+  order: DEFAULT_WIDGET_ORDER,
   widgets: {
-    cpu: { visible: true, xPct: 1, yPct: 0.06, scale: 1 },
-    gpu: { visible: true, xPct: 1, yPct: 0.28, scale: 1 },
-    fans: { visible: true, xPct: 1, yPct: 0.52, scale: 1 },
-    system: { visible: true, xPct: 1, yPct: 0.86, scale: 1 },
-    cpuControl: { visible: false, xPct: 0, yPct: 0.34, scale: 1 },
-    clock: { visible: false, xPct: 0, yPct: 0.06, scale: 1 },
+    cpu: { visible: true, xPct: 1, yPct: 0.14, scale: 1 },
+    gpu: { visible: true, xPct: 1, yPct: 0.27, scale: 1 },
+    fans: { visible: true, xPct: 1, yPct: 0.4, scale: 1 },
+    system: { visible: true, xPct: 1, yPct: 0.61, scale: 1 },
+    clock: { visible: false, xPct: 0, yPct: 0.02, scale: 1 },
   },
 };
 
@@ -65,10 +68,69 @@ function clampScale(value: unknown, fallback = 1): number {
   );
 }
 
+function sanitizeOrder(rawOrder: unknown): PortadaWidgetId[] {
+  const validIds = new Set<PortadaWidgetId>(DEFAULT_WIDGET_ORDER);
+  const seen = new Set<PortadaWidgetId>();
+  const result: PortadaWidgetId[] = [];
+
+  if (Array.isArray(rawOrder)) {
+    for (const item of rawOrder) {
+      if (
+        typeof item === "string" &&
+        validIds.has(item as PortadaWidgetId) &&
+        !seen.has(item as PortadaWidgetId)
+      ) {
+        const id = item as PortadaWidgetId;
+        seen.add(id);
+        result.push(id);
+      }
+    }
+  }
+
+  for (const id of DEFAULT_WIDGET_ORDER) {
+    if (!seen.has(id)) {
+      result.push(id);
+    }
+  }
+
+  return result;
+}
+
 function loadLayout(): PortadaLayoutState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_PORTADA_LAYOUT;
+    if (!raw) {
+      // Migración limpia desde v1: conserva preferencia de sonido y visibilidad de widgets válidos (ignorando cpuControl eliminado)
+      const legacyRaw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (!legacyRaw) return DEFAULT_PORTADA_LAYOUT;
+      const legacy = JSON.parse(legacyRaw) as {
+        snapSoundEnabled?: unknown;
+        widgets?: Record<string, Partial<WidgetPlacement>>;
+      };
+      const migratedWidgets = { ...DEFAULT_PORTADA_LAYOUT.widgets };
+      for (const { id } of WIDGET_CATALOG) {
+        const legacyItem = legacy.widgets?.[id];
+        if (legacyItem && typeof legacyItem === "object") {
+          migratedWidgets[id] = {
+            ...migratedWidgets[id],
+            visible:
+              typeof legacyItem.visible === "boolean"
+                ? legacyItem.visible
+                : migratedWidgets[id].visible,
+            scale: clampScale(legacyItem.scale, 1),
+          };
+        }
+      }
+      return {
+        ...DEFAULT_PORTADA_LAYOUT,
+        snapSoundEnabled:
+          typeof legacy.snapSoundEnabled === "boolean"
+            ? legacy.snapSoundEnabled
+            : true,
+        widgets: migratedWidgets,
+      };
+    }
+
     const parsed = JSON.parse(raw) as Partial<PortadaLayoutState>;
     const rawWidgets =
       parsed.widgets ?? ({} as Record<string, Partial<WidgetPlacement>>);
@@ -94,6 +156,7 @@ function loadLayout(): PortadaLayoutState {
         typeof parsed.snapSoundEnabled === "boolean"
           ? parsed.snapSoundEnabled
           : true,
+      order: sanitizeOrder(parsed.order),
       widgets,
     };
   } catch {
@@ -117,6 +180,7 @@ export function usePortadaWidgets() {
       positions: Partial<
         Record<PortadaWidgetId, { xPct: number; yPct: number }>
       >,
+      markCustomized = false,
     ) => {
       setLayout((prev) => {
         const nextWidgets = { ...prev.widgets };
@@ -124,7 +188,37 @@ export function usePortadaWidgets() {
           PortadaWidgetId,
           { xPct: number; yPct: number },
         ][]) {
-          if (!pos) continue;
+          if (!pos || !(id in nextWidgets)) continue;
+          nextWidgets[id] = {
+            ...nextWidgets[id],
+            xPct: clamp01(pos.xPct, nextWidgets[id].xPct),
+            yPct: clamp01(pos.yPct, nextWidgets[id].yPct),
+          };
+        }
+        return {
+          ...prev,
+          customized: prev.customized || markCustomized,
+          widgets: nextWidgets,
+        };
+      });
+    },
+    [],
+  );
+
+  const commitCanvasDrop = useCallback(
+    (
+      positions: Partial<
+        Record<PortadaWidgetId, { xPct: number; yPct: number }>
+      >,
+      nextOrder?: PortadaWidgetId[],
+    ) => {
+      setLayout((prev) => {
+        const nextWidgets = { ...prev.widgets };
+        for (const [id, pos] of Object.entries(positions) as [
+          PortadaWidgetId,
+          { xPct: number; yPct: number },
+        ][]) {
+          if (!pos || !(id in nextWidgets)) continue;
           nextWidgets[id] = {
             ...nextWidgets[id],
             xPct: clamp01(pos.xPct, nextWidgets[id].xPct),
@@ -134,6 +228,7 @@ export function usePortadaWidgets() {
         return {
           ...prev,
           customized: true,
+          order: nextOrder ? sanitizeOrder(nextOrder) : prev.order,
           widgets: nextWidgets,
         };
       });
@@ -141,34 +236,33 @@ export function usePortadaWidgets() {
     [],
   );
 
-  const toggleWidget = useCallback((id: PortadaWidgetId) => {
-    setLayout((prev) => ({
-      ...prev,
-      customized: true,
-      widgets: {
-        ...prev.widgets,
-        [id]: {
-          ...prev.widgets[id],
-          visible: !prev.widgets[id].visible,
-        },
-      },
-    }));
-  }, []);
-
-  const moveWidget = useCallback(
-    (id: PortadaWidgetId, xPct: number, yPct: number) => {
-      setLayout((prev) => ({
-        ...prev,
-        customized: true,
-        widgets: {
-          ...prev.widgets,
-          [id]: {
-            ...prev.widgets[id],
-            xPct: clamp01(xPct, prev.widgets[id].xPct),
-            yPct: clamp01(yPct, prev.widgets[id].yPct),
+  const toggleWidget = useCallback(
+    (
+      id: PortadaWidgetId,
+      placementOverride?: { xPct: number; yPct: number },
+    ) => {
+      setLayout((prev) => {
+        const nextVisible = !prev.widgets[id].visible;
+        const current = prev.widgets[id];
+        return {
+          ...prev,
+          widgets: {
+            ...prev.widgets,
+            [id]: {
+              ...current,
+              visible: nextVisible,
+              xPct:
+                nextVisible && placementOverride
+                  ? clamp01(placementOverride.xPct, current.xPct)
+                  : current.xPct,
+              yPct:
+                nextVisible && placementOverride
+                  ? clamp01(placementOverride.yPct, current.yPct)
+                  : current.yPct,
+            },
           },
-        },
-      }));
+        };
+      });
     },
     [],
   );
@@ -177,7 +271,6 @@ export function usePortadaWidgets() {
     (id: PortadaWidgetId, nextScale: number) => {
       setLayout((prev) => ({
         ...prev,
-        customized: true,
         widgets: {
           ...prev.widgets,
           [id]: {
@@ -207,8 +300,8 @@ export function usePortadaWidgets() {
   return {
     layout,
     snapshotPositions,
+    commitCanvasDrop,
     toggleWidget,
-    moveWidget,
     setWidgetScale,
     toggleSnapSound,
     resetLayout,

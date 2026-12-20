@@ -90,8 +90,8 @@ export function CommandPalette({
       {
         id: "action-mini-pill",
         group: "Ventana",
-        label: miniPillMode ? "Salir de Modo Píldora" : "Activar Modo Píldora",
-        subtitle: "Barra flotante compacta siempre visible con sensores y grabador",
+        label: miniPillMode ? "Salir de Modo Píldora" : "Modo Píldora",
+        subtitle: "Barra flotante compacta",
         keywords: "pildora mini flotante compacto ventana",
         active: miniPillMode,
         badge: miniPillMode ? "Activo" : undefined,
@@ -100,12 +100,10 @@ export function CommandPalette({
       {
         id: "action-toggle-pause",
         group: "Ventana",
-        label: monitoringPaused
-          ? "Reanudar lectura de sensores"
-          : "Pausar lectura de sensores",
+        label: monitoringPaused ? "Reanudar sensores" : "Pausar sensores",
         subtitle: monitoringPaused
-          ? "Reactiva la telemetría en vivo al instante"
-          : "Detiene las lecturas periódicas para consumo mínimo",
+          ? "Reactivar telemetría"
+          : "Pausar lecturas periódicas",
         keywords: "pausar reanudar monitoreo sensores bandeja",
         active: monitoringPaused,
         badge: monitoringPaused ? "En pausa" : "En vivo",
@@ -113,26 +111,26 @@ export function CommandPalette({
       },
       {
         id: "action-deep-diagnostic",
-        group: "Diagnóstico y sistema",
-        label: "Escanear Salud del PC",
-        subtitle: "Comprueba batería, disco, térmica y procesos de GPU",
+        group: "Sistema",
+        label: "Analizar Salud del PC",
+        subtitle: "Batería, disco, CPU y GPU",
         keywords: "salud diagnostico analizar pc bateria ssd gpu",
         onRun: () => onRunDeepDiagnostic(),
       },
       {
         id: "action-check-updates",
-        group: "Diagnóstico y sistema",
+        group: "Sistema",
         label: "Buscar actualizaciones",
-        subtitle: "Comprueba si hay una nueva versión de Klementine",
+        subtitle: "GitHub Releases",
         keywords: "actualizar actualizaciones version github",
         onRun: () => onCheckForUpdates(),
       },
       ...(
         [
-          ["Salud del PC", "Escaneo real de batería, disco, térmica y GPU"],
-          ["Apariencia", "Tema, cristal, fondos de pantalla e inicio con el sistema"],
-          ["Componentes", "Permisos del sistema, controlador de ventiladores y grabación"],
-          ["Actualizaciones", "Versión instalada, novedades y más proyectos"],
+          ["Salud del PC", "Diagnóstico de batería, disco, CPU y GPU"],
+          ["Apariencia", "Tema, fondos e inicio"],
+          ["Componentes", "Permisos, driver y grabación"],
+          ["Actualizaciones", "Versión instalada y novedades"],
         ] as [SettingsSection, string][]
       ).map(([section, subtitle]) => ({
         id: `settings-${section}`,
@@ -163,7 +161,7 @@ export function CommandPalette({
         id: "power-quiet",
         group: "Rendimiento",
         label: "Perfil: Silencio",
-        subtitle: "Menor consumo, menor temperatura y máximo silencio",
+        subtitle: "Menor consumo y ruido",
         keywords: "silencio eco bateria ahorro 50",
         active: metrics.hardware.powerMode === "quiet",
         badge: metrics.hardware.powerMode === "quiet" ? "Activo" : undefined,
@@ -173,7 +171,7 @@ export function CommandPalette({
         id: "power-balanced",
         group: "Rendimiento",
         label: "Perfil: Equilibrado",
-        subtitle: "Fluidez óptima diaria y en juegos con temperaturas frescas",
+        subtitle: "Uso diario y juegos",
         keywords: "equilibrado gaming normal 90",
         active: metrics.hardware.powerMode === "balanced",
         badge: metrics.hardware.powerMode === "balanced" ? "Activo" : undefined,
@@ -183,7 +181,7 @@ export function CommandPalette({
         id: "power-turbo",
         group: "Rendimiento",
         label: "Perfil: Turbo",
-        subtitle: "Máxima potencia para compilación, renderizado o juegos exigentes",
+        subtitle: "Máximo rendimiento",
         keywords: "turbo maximo 100 rendimiento",
         active: metrics.hardware.powerMode === "turbo",
         badge: metrics.hardware.powerMode === "turbo" ? "Activo" : undefined,
@@ -425,7 +423,7 @@ export function CommandPalette({
               setQuery(e.target.value);
               setSelectedIndex(0);
             }}
-            placeholder="Buscar perfil, ventiladores, salud del PC o ajuste…"
+            placeholder="Buscar acción o ajuste…"
             className="w-full bg-transparent text-[14.5px] text-[var(--km-text-primary)] placeholder:text-[var(--km-input-placeholder)]"
           />
 

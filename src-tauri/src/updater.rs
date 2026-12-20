@@ -1,9 +1,12 @@
 use crate::profile::validate_external_url;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -528,9 +531,7 @@ fn evaluate_github_response_with_context(
                     release_url: safe_release_url,
                     notes: clean_notes,
                     status: UpdateStatus::UpdateAvailable,
-                    message: format!(
-                        "Hay una nueva versión disponible: Klementine v{normalized_latest}."
-                    ),
+                    message: format!("Nueva versión disponible: v{normalized_latest}."),
                     install_kind,
                     download_url,
                     asset_name,
@@ -545,8 +546,7 @@ fn evaluate_github_response_with_context(
                     release_url: safe_release_url,
                     notes: clean_notes,
                     status: UpdateStatus::UpToDate,
-                    message: "Todo está actualizado. Tienes instalada la versión más reciente de Klementine."
-                        .to_string(),
+                    message: "Tienes instalada la versión más reciente.".to_string(),
                     install_kind,
                     download_url,
                     asset_name,
@@ -802,14 +802,171 @@ fn download_file_with_progress(
     Ok(final_size)
 }
 
-fn spawn_app_binary(binary: &Path) -> Result<(), String> {
-    Command::new(binary)
-        .stdin(Stdio::null())
+const APPIMAGE_POLLUTED_ENV_VARS: &[&str] = &[
+    "APPDIR",
+    "APPIMAGE",
+    "ARGV0",
+    "OWD",
+    "LD_LIBRARY_PATH",
+    "GTK_PATH",
+    "GTK_EXE_PREFIX",
+    "GTK_DATA_PREFIX",
+    "GTK_IM_MODULE_FILE",
+    "GDK_PIXBUF_MODULE_FILE",
+    "GDK_PIXBUF_MODULEDIR",
+    "GIO_MODULE_DIR",
+    "GIO_EXTRA_MODULES",
+    "GSETTINGS_SCHEMA_DIR",
+    "WEBKIT_EXEC_PATH",
+    "WEBKIT_INJECTED_BUNDLE_PATH",
+    "QT_PLUGIN_PATH",
+    "PERLLIB",
+    "PYTHONHOME",
+    "PYTHONPATH",
+];
+
+fn strip_ephemeral_mount_segments(colon_list: &str) -> String {
+    colon_list
+        .split(':')
+        .filter(|seg| {
+            let trimmed = seg.trim();
+            !trimmed.is_empty()
+                && !trimmed.starts_with("/tmp/.mount_")
+                && !trimmed.contains("/.mount_Klemen")
+        })
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+fn configure_clean_detached_command(cmd: &mut Command) {
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
+        .stderr(Stdio::null());
+
+    for key in APPIMAGE_POLLUTED_ENV_VARS {
+        cmd.env_remove(key);
+    }
+
+    if let Ok(path_val) = std::env::var("PATH") {
+        let cleaned = strip_ephemeral_mount_segments(&path_val);
+        if !cleaned.is_empty() {
+            cmd.env("PATH", cleaned);
+        }
+    }
+
+    if let Ok(xdg_data) = std::env::var("XDG_DATA_DIRS") {
+        let cleaned = strip_ephemeral_mount_segments(&xdg_data);
+        if !cleaned.is_empty() {
+            cmd.env("XDG_DATA_DIRS", cleaned);
+        }
+    }
+
+    if let Ok(home) = std::env::var("HOME") {
+        let home_path = Path::new(home.trim());
+        if home_path.is_dir() {
+            cmd.current_dir(home_path);
+        } else {
+            cmd.current_dir("/");
+        }
+    } else {
+        cmd.current_dir("/");
+    }
+
+    #[cfg(unix)]
+    unsafe {
+        extern "C" {
+            fn setsid() -> i32;
+        }
+        cmd.pre_exec(|| {
+            let _ = setsid();
+            Ok(())
+        });
+    }
+}
+
+fn spawn_detached_relaunch(binary: &Path, wait_for_pid: Option<u32>) -> Result<(), String> {
+    #[cfg(unix)]
+    if let Some(old_pid) = wait_for_pid {
+        if Path::new("/bin/sh").is_file() {
+            let mut cmd = Command::new("/bin/sh");
+            cmd.args([
+                "-c",
+                "i=0; while [ \"$i\" -lt 60 ] && kill -0 \"$1\" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done; exec \"$2\"",
+                "klementine-relaunch",
+                &old_pid.to_string(),
+            ])
+            .arg(binary);
+            configure_clean_detached_command(&mut cmd);
+            cmd.spawn().map_err(|e| {
+                format!(
+                    "No se pudo preparar el relanzamiento de Klementine ({}): {e}",
+                    binary.display()
+                )
+            })?;
+            return Ok(());
+        }
+    }
+
+    let mut cmd = Command::new(binary);
+    configure_clean_detached_command(&mut cmd);
+    cmd.spawn()
         .map_err(|e| format!("No se pudo relanzar Klementine ({}): {e}", binary.display()))?;
     Ok(())
+}
+
+fn verify_and_sync_elf_binary(path: &Path) -> Result<(), String> {
+    let mut file =
+        File::open(path).map_err(|e| format!("No se pudo abrir el paquete descargado: {e}"))?;
+    let mut magic = [0_u8; 4];
+    file.read_exact(&mut magic)
+        .map_err(|_| "El archivo AppImage descargado está incompleto.".to_string())?;
+    if magic != [0x7f, b'E', b'L', b'F'] {
+        return Err(
+            "El archivo descargado no es un ejecutable AppImage válido (cabecera ELF incorrecta)."
+                .to_string(),
+        );
+    }
+    let _ = file.sync_all();
+    Ok(())
+}
+
+fn atomically_replace_appimage(tmp_path: &Path, target_path: &Path) -> Result<(), String> {
+    verify_and_sync_elf_binary(tmp_path).inspect_err(|_| {
+        let _ = fs::remove_file(tmp_path);
+    })?;
+
+    #[cfg(unix)]
+    {
+        let perms = fs::Permissions::from_mode(0o755);
+        fs::set_permissions(tmp_path, perms).map_err(|e| {
+            let _ = fs::remove_file(tmp_path);
+            format!("No se pudieron aplicar permisos de ejecución al AppImage: {e}")
+        })?;
+    }
+
+    fs::rename(tmp_path, target_path).map_err(|rename_err| {
+        let _ = fs::remove_file(tmp_path);
+        format!("No se pudo reemplazar el AppImage de forma atómica: {rename_err}")
+    })?;
+
+    if let Some(parent) = target_path.parent() {
+        if let Ok(dir_fd) = File::open(parent) {
+            let _ = dir_fd.sync_all();
+        }
+    }
+
+    Ok(())
+}
+
+fn schedule_clean_app_exit(app: &AppHandle, delay_ms: u64) {
+    let app_handle = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(delay_ms));
+        crate::cleanup_system_tray(&app_handle);
+        app_handle.exit(0);
+        thread::sleep(Duration::from_millis(1200));
+        std::process::exit(0);
+    });
 }
 
 fn resolve_restart_binary() -> Result<PathBuf, String> {
@@ -852,7 +1009,9 @@ fn install_appimage_update(
     target_path: &Path,
     expected_size: Option<u64>,
 ) -> Result<UpdateInstallResult, String> {
-    let parent = target_path
+    // Resuelve enlaces simbólicos para que el archivo temporal resida siempre en el mismo directorio real que el destino
+    let resolved_target = fs::canonicalize(target_path).unwrap_or_else(|_| target_path.to_path_buf());
+    let parent = resolved_target
         .parent()
         .ok_or_else(|| "Ruta de AppImage no válida.".to_string())?;
     if !parent.exists() {
@@ -862,13 +1021,14 @@ fn install_appimage_update(
 
     let tmp_name = format!(
         ".{}.update.{}.tmp",
-        target_path
+        resolved_target
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("Klementine.AppImage"),
         std::process::id()
     );
     let tmp_path = parent.join(tmp_name);
+    let _ = fs::remove_file(&tmp_path);
 
     let size = download_file_with_progress(app, url, &tmp_path, expected_size, 90)?;
 
@@ -878,30 +1038,10 @@ fn install_appimage_update(
         94,
         size,
         size,
-        "Aplicando permisos y reemplazando AppImage de forma atómica…",
+        "Verificando y aplicando actualización…",
     );
 
-    #[cfg(unix)]
-    {
-        let perms = fs::Permissions::from_mode(0o755);
-        fs::set_permissions(&tmp_path, perms).map_err(|e| {
-            let _ = fs::remove_file(&tmp_path);
-            format!("No se pudieron aplicar permisos de ejecución al AppImage: {e}")
-        })?;
-    }
-
-    if let Err(rename_err) = fs::rename(&tmp_path, target_path) {
-        // Fallback si el sistema de archivos requiere copia previa
-        fs::copy(&tmp_path, target_path).map_err(|copy_err| {
-            let _ = fs::remove_file(&tmp_path);
-            format!("No se pudo reemplazar el AppImage ({rename_err} / {copy_err}).")
-        })?;
-        let _ = fs::remove_file(&tmp_path);
-        #[cfg(unix)]
-        {
-            let _ = fs::set_permissions(target_path, fs::Permissions::from_mode(0o755));
-        }
-    }
+    atomically_replace_appimage(&tmp_path, &resolved_target)?;
 
     emit_progress(
         app,
@@ -909,22 +1049,17 @@ fn install_appimage_update(
         100,
         size,
         size,
-        "Actualización instalada. Reiniciando Klementine…",
+        "Actualización completada. Reiniciando…",
     );
 
-    spawn_app_binary(target_path)?;
-
-    let app_handle = app.clone();
-    thread::spawn(move || {
-        thread::sleep(Duration::from_millis(650));
-        app_handle.exit(0);
-    });
+    spawn_detached_relaunch(&resolved_target, Some(std::process::id()))?;
+    schedule_clean_app_exit(app, 120);
 
     Ok(UpdateInstallResult {
         restarted: true,
         requires_restart: false,
         install_kind: InstallPackageKind::AppImage,
-        message: "Klementine se ha actualizado correctamente y se está reiniciando.".to_string(),
+        message: "Actualización instalada. Reiniciando Klementine…".to_string(),
     })
 }
 
@@ -1063,12 +1198,8 @@ pub async fn install_app_update(
 #[tauri::command]
 pub fn restart_application(app: AppHandle) -> Result<(), String> {
     let binary = resolve_restart_binary()?;
-    spawn_app_binary(&binary)?;
-    let app_handle = app.clone();
-    thread::spawn(move || {
-        thread::sleep(Duration::from_millis(250));
-        app_handle.exit(0);
-    });
+    spawn_detached_relaunch(&binary, Some(std::process::id()))?;
+    schedule_clean_app_exit(&app, 100);
     Ok(())
 }
 
@@ -1248,5 +1379,45 @@ mod tests {
         let offline = evaluate_github_response("1.1.0", 0, "", fallback);
         assert!(!offline.update_available);
         assert_eq!(offline.status, UpdateStatus::Offline);
+    }
+
+    #[test]
+    fn validates_elf_and_replaces_appimage_atomically_while_cleaning_fuse_env() {
+        assert_eq!(
+            strip_ephemeral_mount_segments(
+                "/tmp/.mount_Klemen123/usr/bin:/usr/local/bin:/usr/bin:/tmp/.mount_Other/bin"
+            ),
+            "/usr/local/bin:/usr/bin"
+        );
+
+        let dir =
+            std::env::temp_dir().join(format!("klementine-appimage-atomic-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let target = dir.join("Klementine.AppImage");
+        fs::write(&target, b"\x7fELFold-binary").unwrap();
+
+        // Rechaza archivo corrupto (HTML / truncado) sin tocar el AppImage existente
+        let bad_tmp = dir.join(".Klementine.AppImage.update.bad.tmp");
+        fs::write(&bad_tmp, b"<html>502 Bad Gateway</html>").unwrap();
+        assert!(atomically_replace_appimage(&bad_tmp, &target).is_err());
+        assert!(!bad_tmp.exists());
+        assert_eq!(fs::read(&target).unwrap(), b"\x7fELFold-binary");
+
+        // Acepta ejecutable ELF válido, aplica 0755 y reemplaza mediante rename atómico
+        let good_tmp = dir.join(".Klementine.AppImage.update.good.tmp");
+        fs::write(&good_tmp, b"\x7fELFnew-v1.3.0-binary").unwrap();
+        atomically_replace_appimage(&good_tmp, &target).expect("atomic ELF replacement");
+        assert!(!good_tmp.exists());
+        assert_eq!(fs::read(&target).unwrap(), b"\x7fELFnew-v1.3.0-binary");
+
+        #[cfg(unix)]
+        {
+            let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o755);
+        }
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

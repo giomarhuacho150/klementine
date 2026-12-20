@@ -103,11 +103,11 @@ function loadUserPresets(): UserPreset[] {
 export function formatPresetSummary(preset: UserPreset): string {
   const cpuLabel =
     preset.cpuMode === "eco"
-      ? "Silencio 50%"
+      ? "Silencio"
       : preset.cpuMode === "gaming"
-        ? "Equilibrado 90%"
+        ? "Equilibrado"
         : preset.cpuMode === "turbo"
-          ? "Turbo 100%"
+          ? "Turbo"
           : `CPU ${preset.cpuCustomPct ?? 85}%`;
 
   const fanLabel =
@@ -116,10 +116,10 @@ export function formatPresetSummary(preset: UserPreset): string {
       : preset.fanMode === "breeze"
         ? "Brisa 50%"
         : preset.fanMode === "turbo"
-          ? "Max Fan 100%"
+          ? "Max Fan"
           : preset.fanSpeedPct[0] === preset.fanSpeedPct[1]
-            ? `Ventiladores ${preset.fanSpeedPct[0]}%`
-            : `Ventiladores ${preset.fanSpeedPct[0]}%/${preset.fanSpeedPct[1]}%`;
+            ? `Fan ${preset.fanSpeedPct[0]}%`
+            : `Fan ${preset.fanSpeedPct[0]}%/${preset.fanSpeedPct[1]}%`;
 
   return `${cpuLabel} · ${fanLabel}`;
 }
@@ -138,6 +138,10 @@ export function doesHardwareMatchPreset(
 
   if (!hardware.nitroSenseAvailable) {
     return true;
+  }
+
+  if (preset.fanMode === "auto") {
+    return hardware.fanMode === "auto";
   }
 
   return (

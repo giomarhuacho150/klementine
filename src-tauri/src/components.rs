@@ -292,30 +292,30 @@ pub fn collect_components_overview() -> ComponentsOverview {
     let (hw_status, hw_status_label, hw_detail, hw_action_label) = if hardware_fully_active {
         (
             ComponentStatus::Installed,
-            "Control activo".to_string(),
-            "Permisos al día para cambiar perfiles de potencia, velocidad de ventiladores y límite de batería.".to_string(),
+            "Activo".to_string(),
+            "Permisos configurados para perfiles, ventiladores y batería.".to_string(),
             None,
         )
     } else if helper_ready && polkit_ready && helper_outdated {
         (
             ComponentStatus::ActionRequired,
-            "Actualización disponible".to_string(),
-            "El asistente de permisos instalado es de una versión anterior. Actualízalo en un clic para mantener compatibilidad completa.".to_string(),
-            Some("Actualizar permisos".to_string()),
+            "Actualizar".to_string(),
+            "Hay una versión nueva del asistente de permisos.".to_string(),
+            Some("Actualizar".to_string()),
         )
     } else if helper_ready || perms.policy_installed {
         (
             ComponentStatus::ActionRequired,
-            "Requiere acción".to_string(),
-            "Faltan permisos para aplicar los cambios de hardware. Pulsa para repararlo en un clic.".to_string(),
-            Some("Reparar en 1 clic".to_string()),
+            "Incompleto".to_string(),
+            "Faltan reglas Polkit para aplicar cambios.".to_string(),
+            Some("Reparar".to_string()),
         )
     } else {
         (
             ComponentStatus::ActionRequired,
-            "Requiere acción".to_string(),
-            "Necesario para cambiar modos de potencia, ventiladores y límite de batería al 80%.".to_string(),
-            Some("Activar en 1 clic".to_string()),
+            "Pendiente".to_string(),
+            "Necesario para ajustar energía, ventiladores y batería.".to_string(),
+            Some("Activar".to_string()),
         )
     };
 
@@ -801,7 +801,7 @@ pub async fn install_hardware_helper(app: AppHandle) -> Result<ComponentActionRe
 
         Ok(ComponentActionResult {
             ok: true,
-            message: "Control de hardware activado y actualizado. Los controles ya están listos en vivo.".to_string(),
+            message: "Permisos de hardware actualizados".to_string(),
             overview,
             hardware,
             profile,
@@ -846,7 +846,7 @@ pub async fn install_linuwu_sense(app: AppHandle) -> Result<ComponentActionResul
 
         Ok(ComponentActionResult {
             ok: true,
-            message: "Driver linuwu_sense activado. Ventiladores y límite de batería desbloqueados en vivo.".to_string(),
+            message: "Driver linuwu_sense activo".to_string(),
             overview,
             hardware,
             profile,

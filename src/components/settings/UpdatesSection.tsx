@@ -68,11 +68,11 @@ export function UpdatesSection({
                 v{currentVersion}
               </span>
             </div>
-            <p className="m-0 text-[12.5px] leading-relaxed text-[var(--km-text-secondary)]">
-              {updateInfo
-                ? updateInfo.message
-                : "Comprueba si hay una nueva versión publicada en GitHub Releases."}
-            </p>
+            {updateInfo ? (
+              <p className="m-0 text-[12.5px] leading-relaxed text-[var(--km-text-secondary)]">
+                {updateInfo.message}
+              </p>
+            ) : null}
           </div>
 
           <button
@@ -103,9 +103,7 @@ export function UpdatesSection({
                 strokeLinejoin="round"
               />
             </svg>
-            <span>
-              {checkingUpdates ? "Buscando…" : "Buscar actualizaciones"}
-            </span>
+            <span>{checkingUpdates ? "Buscando…" : "Comprobar"}</span>
           </button>
         </div>
 
@@ -217,7 +215,7 @@ export function UpdatesSection({
               Clementine
             </span>
             <span className="text-[12.5px] text-[var(--km-text-secondary)]">
-              Asistente de escritorio nativo para Linux
+              Asistente de escritorio para Linux
             </span>
           </div>
 

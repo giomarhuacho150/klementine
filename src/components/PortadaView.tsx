@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -24,6 +25,9 @@ import {
 import {
   computeMagneticSnap,
   playSnapTick,
+  resolveReflowedWidgetRects,
+  settleDroppedColumnLayout,
+  WIDGET_STACK_GAP_PX,
   type SnapGuideLine,
   type WidgetRect,
 } from "../utils/snapGuides";
@@ -65,7 +69,11 @@ interface PortadaViewProps {
   onSelectPowerMode: (mode: PowerModeId) => Promise<void>;
   onSetCpuLimit: (mode: Exclude<CpuLimitMode, "custom">) => Promise<void>;
   onToggleCpuTurbo: () => Promise<void>;
-  onSetFanSpeeds: (cpuPct: number, gpuPct: number, label: string) => Promise<void>;
+  onSetFanSpeeds: (
+    cpuPct: number,
+    gpuPct: number,
+    label: string,
+  ) => Promise<void>;
   onToggleBatteryLimiter: () => Promise<void>;
   onToggleMaxFan: () => Promise<void>;
   onTogglePreset: (preset: UserPreset) => Promise<void>;
@@ -101,30 +109,19 @@ interface PortadaViewProps {
 }
 
 const POWER_MODES: { id: PowerModeId; label: string; title: string }[] = [
-  {
-    id: "quiet",
-    label: "Silencio",
-    title: "Reduce consumo y ruido al mínimo para trabajar o alargar la batería",
-  },
-  {
-    id: "balanced",
-    label: "Equilibrado",
-    title: "Fluidez diaria y en juegos con temperaturas controladas",
-  },
-  {
-    id: "turbo",
-    label: "Turbo",
-    title: "Libera el máximo rendimiento del procesador y refuerza ventilación",
-  },
+  { id: "quiet", label: "Silencio", title: "Menor consumo y ruido" },
+  { id: "balanced", label: "Equilibrado", title: "Uso diario y juegos" },
+  { id: "turbo", label: "Turbo", title: "Máximo rendimiento" },
 ];
 
 const CPU_INLINE_MODES: {
   id: Exclude<CpuLimitMode, "custom">;
   label: string;
+  pctHint: string;
 }[] = [
-  { id: "eco", label: "Silencio 50%" },
-  { id: "gaming", label: "Equilibrado 90%" },
-  { id: "turbo", label: "Turbo 100%" },
+  { id: "eco", label: "Silencio", pctHint: "50%" },
+  { id: "gaming", label: "Equilibrado", pctHint: "90%" },
+  { id: "turbo", label: "Turbo", pctHint: "100%" },
 ];
 
 const FAN_MODES: { id: FanModeId; label: string }[] = [
@@ -185,14 +182,12 @@ const RECORDING_OPTIONS: {
   label: string;
   hint: string;
 }[] = [
-  { mode: "video", label: "Grabar pantalla", hint: "Solo vídeo" },
-  { mode: "sound", label: "Con sonido del equipo", hint: "Vídeo y audio" },
-  { mode: "mic", label: "Con micrófono", hint: "Vídeo y voz" },
-  { mode: "sound_mic", label: "Sonido y micrófono", hint: "Todo junto" },
-  { mode: "gif", label: "Grabar GIF", hint: "Clip ligero" },
+  { mode: "video", label: "Grabar pantalla", hint: "Vídeo" },
+  { mode: "sound", label: "Con sonido del equipo", hint: "Audio interno" },
+  { mode: "mic", label: "Con micrófono", hint: "Voz" },
+  { mode: "sound_mic", label: "Sonido y micrófono", hint: "Completo" },
+  { mode: "gif", label: "Grabar GIF", hint: "Clip corto" },
 ];
-
-const DEFAULT_STACK_ORDER: PortadaWidgetId[] = ["cpu", "gpu", "fans", "system"];
 
 function ThinBar({ value }: { value: number }) {
   const clamped = Math.max(0, Math.min(100, Math.round(value)));
@@ -324,7 +319,6 @@ export function PortadaView({
   onOpenComponents,
   onEnterMiniPill,
 }: PortadaViewProps) {
-  // Popovers del dock: grabación y perfiles rápidos
   const [recordMenuOpen, setRecordMenuOpen] = useState(false);
   const recordWrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -336,11 +330,10 @@ export function PortadaView({
   const [draftCpu, setDraftCpu] = useState<PresetCpuChoice>("gaming");
   const [draftFan, setDraftFan] = useState<PresetFanChoice>("breeze");
 
-  // Tarjetas CPU y GPU desplegables en línea
+  // Tarjetas CPU y GPU desplegables con empuje dinámico real
   const [cpuExpanded, setCpuExpanded] = useState(false);
   const [gpuExpanded, setGpuExpanded] = useState(false);
 
-  // Estado interactivo del deslizador de ventiladores en Portada
   const hw = metrics.hardware;
   const canControlFans =
     (profile?.capabilities.fanControl ?? hw.nitroSenseAvailable) &&
@@ -370,14 +363,14 @@ export function PortadaView({
     if (!canControlFans || fanBusy) return;
     if (mode === "manual") {
       setFanManualSelected(true);
-      const targetPct = fanSliderPct > 0 ? fanSliderPct : 60;
+      const targetPct = fanSliderPct > 0 ? fanSliderPct : 55;
       setFanSliderPct(targetPct);
       setFanBusy(true);
       try {
         await onSetFanSpeeds(
           targetPct,
           targetPct,
-          `Ventiladores al ${targetPct}%.`,
+          `Ventiladores al ${targetPct}%`,
         );
       } finally {
         setFanBusy(false);
@@ -390,10 +383,10 @@ export function PortadaView({
     setFanSliderPct(pct);
     const label =
       mode === "auto"
-        ? "Ventiladores en Auto."
+        ? "Ventiladores en Auto"
         : mode === "breeze"
-          ? "Ventiladores en Brisa (50%)."
-          : "Ventiladores en Turbo (100%).";
+          ? "Ventiladores al 50% (Brisa)"
+          : "Max Fan activado (100%)";
     setFanBusy(true);
     try {
       await onSetFanSpeeds(pct, pct, label);
@@ -409,16 +402,13 @@ export function PortadaView({
       await onSetFanSpeeds(
         pct,
         pct,
-        pct === 0
-          ? "Ventiladores en Auto."
-          : `Ventiladores ajustados al ${pct}%.`,
+        pct === 0 ? "Ventiladores en Auto" : `Ventiladores al ${pct}%`,
       );
     } finally {
       setFanBusy(false);
     }
   };
 
-  // Gestor de presets en el popover del dock
   const openNewPresetForm = () => {
     setEditingPresetId(null);
     setDraftName("");
@@ -466,16 +456,17 @@ export function PortadaView({
     setDraftName("");
   };
 
-  // Sistema de widgets arrastrables + escala individual + guías magnéticas
+  // Sistema de widgets con escala individual, guías magnéticas y reflow dinámico sin solapamientos
   const {
     layout,
     snapshotPositions,
+    commitCanvasDrop,
     toggleWidget,
-    moveWidget,
     setWidgetScale,
     toggleSnapSound,
     resetLayout,
   } = usePortadaWidgets();
+
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const widgetRefs = useRef<
     Partial<Record<PortadaWidgetId, HTMLDivElement | null>>
@@ -520,26 +511,38 @@ export function PortadaView({
     const canvasEl = canvasRef.current;
     if (!canvasEl) return;
     const cRect = canvasEl.getBoundingClientRect();
+    const nextW = Math.round(cRect.width);
+    const nextH = Math.round(cRect.height);
     setCanvasSize((prev) =>
-      prev.width === Math.round(cRect.width) &&
-      prev.height === Math.round(cRect.height)
+      prev.width === nextW && prev.height === nextH
         ? prev
-        : { width: Math.round(cRect.width), height: Math.round(cRect.height) },
+        : { width: nextW, height: nextH },
     );
 
     const nextSizes: Partial<
       Record<PortadaWidgetId, { width: number; height: number }>
     > = {};
     for (const { id } of WIDGET_CATALOG) {
-      const el = contentRefs.current[id] ?? widgetRefs.current[id];
-      if (el) {
+      const el = contentRefs.current[id];
+      if (el && el.offsetWidth > 0 && el.offsetHeight > 0) {
         nextSizes[id] = {
           width: Math.round(el.offsetWidth),
           height: Math.round(el.offsetHeight),
         };
       }
     }
-    setNaturalSizes(nextSizes);
+    setNaturalSizes((prev) => {
+      let changed = false;
+      for (const { id } of WIDGET_CATALOG) {
+        const a = prev[id];
+        const b = nextSizes[id];
+        if ((a?.width ?? 0) !== (b?.width ?? 0) || (a?.height ?? 0) !== (b?.height ?? 0)) {
+          changed = true;
+          break;
+        }
+      }
+      return changed ? nextSizes : prev;
+    });
   }, []);
 
   useLayoutEffect(() => {
@@ -551,7 +554,7 @@ export function PortadaView({
     if (ro) {
       if (canvasRef.current) ro.observe(canvasRef.current);
       for (const { id } of WIDGET_CATALOG) {
-        const el = contentRefs.current[id] ?? widgetRefs.current[id];
+        const el = contentRefs.current[id];
         if (el) ro.observe(el);
       }
     }
@@ -560,7 +563,15 @@ export function PortadaView({
       ro?.disconnect();
       window.removeEventListener("resize", measureAll);
     };
-  }, [measureAll, layout, editLayoutMode, showFanSlider, cpuExpanded, gpuExpanded]);
+  }, [
+    measureAll,
+    layout.widgets,
+    layout.customized,
+    editLayoutMode,
+    showFanSlider,
+    cpuExpanded,
+    gpuExpanded,
+  ]);
 
   const prevEditModeRef = useRef(false);
   useLayoutEffect(() => {
@@ -573,27 +584,30 @@ export function PortadaView({
         const captured: Partial<
           Record<PortadaWidgetId, { xPct: number; yPct: number }>
         > = {};
-        for (const id of DEFAULT_STACK_ORDER) {
+        for (const { id } of WIDGET_CATALOG) {
+          if (!layout.widgets[id].visible) continue;
           const el = widgetRefs.current[id];
           if (!el) continue;
           const r = el.getBoundingClientRect();
           const maxX = Math.max(1, cRect.width - r.width);
-          const maxY = Math.max(1, cRect.height - r.height);
           captured[id] = {
             xPct: Math.max(0, Math.min(1, (r.left - cRect.left) / maxX)),
-            yPct: Math.max(0, Math.min(1, (r.top - cRect.top) / maxY)),
+            yPct: Math.max(0, Math.min(1, (r.top - cRect.top) / cRect.height)),
           };
         }
-        snapshotPositions(captured);
+        // Captura posiciones reales de la pila sin forzar customized=true hasta que el usuario arrastre
+        snapshotPositions(captured, false);
       }
     }
-  }, [editLayoutMode, layout.customized, snapshotPositions]);
+  }, [editLayoutMode, layout.customized, layout.widgets, snapshotPositions]);
 
   const getScaledSize = useCallback(
     (id: PortadaWidgetId): { width: number; height: number } => {
+      const fallbackHeight =
+        id === "fans" ? 136 : id === "system" ? 96 : id === "clock" ? 84 : 84;
       const base = naturalSizes[id] ?? {
         width: id === "clock" ? 236 : 336,
-        height: 112,
+        height: fallbackHeight,
       };
       const scale = layout.widgets[id]?.scale ?? 1;
       return {
@@ -602,6 +616,114 @@ export function PortadaView({
       };
     },
     [layout.widgets, naturalSizes],
+  );
+
+  const useFreeCanvas = layout.customized || editLayoutMode;
+
+  // Calcula posiciones con empuje dinámico (reflow) para evitar cualquier solapamiento al expandir o escalar
+  const reflowedCanvasRects = useMemo(() => {
+    if (!useFreeCanvas || canvasSize.width <= 0 || canvasSize.height <= 0) {
+      return {} as Partial<
+        Record<
+          PortadaWidgetId,
+          { left: number; top: number; width: number; height: number }
+        >
+      >;
+    }
+
+    const items: {
+      id: PortadaWidgetId;
+      desiredLeft: number;
+      desiredTop: number;
+      width: number;
+      height: number;
+      orderIndex: number;
+    }[] = [];
+
+    layout.order.forEach((id, orderIndex) => {
+      const placement = layout.widgets[id];
+      if (!placement?.visible) return;
+      if (draggingState?.id === id) return;
+
+      const size = getScaledSize(id);
+      const maxX = Math.max(0, canvasSize.width - size.width);
+      const desiredLeft = Math.round(placement.xPct * maxX);
+      const desiredTop = Math.round(placement.yPct * canvasSize.height);
+
+      items.push({
+        id,
+        desiredLeft,
+        desiredTop,
+        width: size.width,
+        height: size.height,
+        orderIndex,
+      });
+    });
+
+    return resolveReflowedWidgetRects({
+      items,
+      canvasWidth: canvasSize.width,
+      canvasHeight: canvasSize.height,
+      gap: WIDGET_STACK_GAP_PX,
+    });
+  }, [
+    canvasSize.height,
+    canvasSize.width,
+    draggingState?.id,
+    getScaledSize,
+    layout.order,
+    layout.widgets,
+    useFreeCanvas,
+  ]);
+
+  const handleToggleCatalogWidget = useCallback(
+    (id: PortadaWidgetId) => {
+      const currentlyVisible = layout.widgets[id].visible;
+      if (
+        !currentlyVisible &&
+        useFreeCanvas &&
+        canvasSize.width > 0 &&
+        canvasSize.height > 0
+      ) {
+        if (id === "clock") {
+          toggleWidget(id, { xPct: 0, yPct: 0.02 });
+          return;
+        }
+        // Coloca la nueva tarjeta justo debajo del último widget de la columna derecha sin pisar nada
+        let maxRightBottom = 16;
+        for (const otherId of layout.order) {
+          if (otherId === id || !layout.widgets[otherId].visible) continue;
+          const rect = reflowedCanvasRects[otherId];
+          if (rect && rect.left >= canvasSize.width * 0.45) {
+            maxRightBottom = Math.max(
+              maxRightBottom,
+              rect.top + rect.height + WIDGET_STACK_GAP_PX,
+            );
+          }
+        }
+        const size = getScaledSize(id);
+        const safeTop = Math.min(
+          Math.max(0, canvasSize.height - size.height),
+          maxRightBottom,
+        );
+        toggleWidget(id, {
+          xPct: 1,
+          yPct: safeTop / Math.max(1, canvasSize.height),
+        });
+        return;
+      }
+      toggleWidget(id);
+    },
+    [
+      canvasSize.height,
+      canvasSize.width,
+      getScaledSize,
+      layout.order,
+      layout.widgets,
+      reflowedCanvasRects,
+      toggleWidget,
+      useFreeCanvas,
+    ],
   );
 
   const handleWidgetPointerDown = (
@@ -621,8 +743,8 @@ export function PortadaView({
 
     const cRect = canvasEl.getBoundingClientRect();
     const wRect = widgetEl.getBoundingClientRect();
-    const originLeft = wRect.left - cRect.left;
-    const originTop = wRect.top - cRect.top;
+    const originLeft = Math.round(wRect.left - cRect.left);
+    const originTop = Math.round(wRect.top - cRect.top);
 
     setSelectedWidgetId(id);
     prevGuideKeysRef.current = new Set();
@@ -663,22 +785,19 @@ export function PortadaView({
     const rawTop =
       draggingState.originTop + (e.clientY - draggingState.startClientY);
 
-    // Recolecta rectángulos escalados de las demás tarjetas visibles para snapping magnético
     const others: WidgetRect[] = [];
-    for (const { id: otherId } of WIDGET_CATALOG) {
+    for (const otherId of layout.order) {
       if (otherId === id || !layout.widgets[otherId].visible) continue;
-      const otherEl = widgetRefs.current[otherId];
-      if (!otherEl) continue;
-      const oSize = getScaledSize(otherId);
-      const oMaxX = Math.max(0, cWidth - oSize.width);
-      const oMaxY = Math.max(0, cHeight - oSize.height);
-      others.push({
-        id: otherId,
-        left: Math.round(layout.widgets[otherId].xPct * oMaxX),
-        top: Math.round(layout.widgets[otherId].yPct * oMaxY),
-        width: oSize.width,
-        height: oSize.height,
-      });
+      const resolved = reflowedCanvasRects[otherId];
+      if (resolved) {
+        others.push({
+          id: otherId,
+          left: resolved.left,
+          top: resolved.top,
+          width: resolved.width,
+          height: resolved.height,
+        });
+      }
     }
 
     const snap = computeMagneticSnap({
@@ -691,7 +810,6 @@ export function PortadaView({
       others,
     });
 
-    // Sonido acústico sutil SOLO en el flanco de subida al acoplar a una guía nueva
     const prevKeys = prevGuideKeysRef.current;
     const enteredNewGuide = snap.activeKeys.some((k) => !prevKeys.has(k));
     if (enteredNewGuide && layout.snapSoundEnabled) {
@@ -716,14 +834,80 @@ export function PortadaView({
     ) {
       return;
     }
+
+    const movedPx =
+      Math.abs(draggingState.liveLeft - draggingState.originLeft) +
+      Math.abs(draggingState.liveTop - draggingState.originTop);
+
     const canvasEl = canvasRef.current;
-    if (canvasEl) {
-      const maxX = Math.max(1, canvasEl.clientWidth - draggingState.scaledWidth);
-      const maxY = Math.max(1, canvasEl.clientHeight - draggingState.scaledHeight);
-      const xPct = Math.max(0, Math.min(1, draggingState.liveLeft / maxX));
-      const yPct = Math.max(0, Math.min(1, draggingState.liveTop / maxY));
-      moveWidget(id, xPct, yPct);
+    if (canvasEl && movedPx >= 2) {
+      const cWidth = Math.max(1, canvasEl.clientWidth);
+      const cHeight = Math.max(1, canvasEl.clientHeight);
+
+      const rectsBeforeDrop: {
+        id: PortadaWidgetId;
+        left: number;
+        top: number;
+        width: number;
+        height: number;
+        orderIndex: number;
+      }[] = [];
+
+      layout.order.forEach((wid, idx) => {
+        if (!layout.widgets[wid].visible) return;
+        if (wid === id) {
+          rectsBeforeDrop.push({
+            id: wid,
+            left: draggingState.originLeft,
+            top: draggingState.originTop,
+            width: draggingState.scaledWidth,
+            height: draggingState.scaledHeight,
+            orderIndex: idx,
+          });
+        } else {
+          const r = reflowedCanvasRects[wid];
+          const sz = getScaledSize(wid);
+          rectsBeforeDrop.push({
+            id: wid,
+            left:
+              r?.left ??
+              Math.round(layout.widgets[wid].xPct * Math.max(0, cWidth - sz.width)),
+            top: r?.top ?? Math.round(layout.widgets[wid].yPct * cHeight),
+            width: r?.width ?? sz.width,
+            height: r?.height ?? sz.height,
+            orderIndex: idx,
+          });
+        }
+      });
+
+      const settled = settleDroppedColumnLayout({
+        droppedId: id,
+        droppedLeft: draggingState.liveLeft,
+        droppedTop: draggingState.liveTop,
+        rectsBeforeDrop,
+        canvasWidth: cWidth,
+        canvasHeight: cHeight,
+        gap: WIDGET_STACK_GAP_PX,
+      });
+
+      const nextNormalized: Partial<
+        Record<PortadaWidgetId, { xPct: number; yPct: number }>
+      > = {};
+      for (const item of rectsBeforeDrop) {
+        const pos = settled.positions[item.id];
+        if (!pos) continue;
+        const maxX = Math.max(1, cWidth - item.width);
+        nextNormalized[item.id] = {
+          xPct: Math.max(0, Math.min(1, pos.left / maxX)),
+          yPct: Math.max(0, Math.min(1, pos.top / cHeight)),
+        };
+      }
+
+      // Preserva widgets ocultos al final del nuevo orden
+      const hiddenIds = layout.order.filter((wid) => !layout.widgets[wid].visible);
+      commitCanvasDrop(nextNormalized, [...settled.nextOrder, ...hiddenIds]);
     }
+
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
@@ -742,7 +926,6 @@ export function PortadaView({
     if (recorderStatus.phase !== "idle") setRecordMenuOpen(false);
   }, [recorderStatus.phase]);
 
-  // Cierre exterior / Esc para popover de grabación
   useEffect(() => {
     if (!recordMenuOpen) return;
     const handleOutside = (e: globalThis.MouseEvent) => {
@@ -764,7 +947,6 @@ export function PortadaView({
     };
   }, [recordMenuOpen]);
 
-  // Cierre exterior / Esc para popover de perfiles rápidos
   useEffect(() => {
     if (!presetPopoverOpen) return;
     const handleOutside = (e: globalThis.MouseEvent) => {
@@ -790,12 +972,22 @@ export function PortadaView({
     };
   }, [presetPopoverOpen]);
 
-  // Cálculos de métricas
+  // Métricas normalizadas
   const cpuUsage = Math.max(0, Math.min(100, Math.round(metrics.cpuUsage)));
   const cpuTemp = Math.round(metrics.cpuTempC);
   const cpuTempLabel = getHumanTempLabel(cpuTemp);
   const cpuIsHot = cpuTempLabel === "Alta";
   const cpuIsWarm = cpuTempLabel === "Tibia";
+  const cpuFreqText =
+    metrics.cpuFreqGhz > 0 ? `${metrics.cpuFreqGhz.toFixed(2)} GHz` : "—";
+  const cpuPowerText =
+    typeof metrics.cpuDetail.packagePowerW === "number" &&
+    Number.isFinite(metrics.cpuDetail.packagePowerW) &&
+    metrics.cpuDetail.packagePowerW > 0
+      ? `${Math.round(metrics.cpuDetail.packagePowerW)} W`
+      : metrics.cpuDetail.physicalCores > 0
+        ? `${metrics.cpuDetail.physicalCores} núcleos`
+        : null;
 
   const dedicatedGpu = metrics.gpuDetail.dedicated;
   const integratedGpu = metrics.gpuDetail.integrated;
@@ -835,7 +1027,7 @@ export function PortadaView({
       parts.push(`${integratedGpu.currentFreqMhz} MHz`);
     }
     if (parts.length > 0) return parts.join(" · ");
-    return integratedGpu.powerState === "suspended" ? "Reposo" : "Escritorio";
+    return integratedGpu.powerState === "suspended" ? "Reposo" : "Activa";
   })();
 
   const fanCpuRpm = Math.round(metrics.fansRpm[0] ?? 0);
@@ -869,7 +1061,7 @@ export function PortadaView({
     dockPreset && activePresetId === dockPreset.id,
   );
 
-  // Renderizado de cada widget modular (336px protagonistas)
+  // Renderizado unificado de los 5 widgets modulares (sin duplicados de CPU)
   const renderWidgetContent = (id: PortadaWidgetId): ReactNode => {
     switch (id) {
       case "cpu":
@@ -881,11 +1073,7 @@ export function PortadaView({
                 if (!editLayoutMode) setCpuExpanded((prev) => !prev);
               }}
               aria-expanded={cpuExpanded}
-              title={
-                cpuExpanded
-                  ? "Ocultar controles de procesador"
-                  : "Mostrar controles rápidos de procesador"
-              }
+              title={cpuExpanded ? "Ocultar controles" : "Controles de CPU"}
               className="flex w-full cursor-pointer flex-col gap-2.5 bg-transparent p-0 text-left"
             >
               <div className="flex w-full items-center justify-between gap-2">
@@ -938,15 +1126,24 @@ export function PortadaView({
               <ThinBar value={cpuUsage} />
             </button>
 
-            {/* Controles en línea al desplegar la tarjeta CPU */}
             {cpuExpanded ? (
               <div
                 onPointerDown={(e) => e.stopPropagation()}
                 className="flex flex-col gap-2 border-t border-[var(--km-divider)] pt-2.5"
               >
+                <div className="font-mono-num flex items-center justify-between px-0.5 text-[11.5px] text-[var(--km-text-secondary)]">
+                  <span>
+                    {cpuFreqText}
+                    {cpuPowerText ? ` · ${cpuPowerText}` : ""}
+                  </span>
+                  <span className="text-[var(--km-text-muted)]">
+                    Techo {hw.cpuMaxPerfPct}%
+                  </span>
+                </div>
+
                 <div
                   role="radiogroup"
-                  aria-label="Límite del procesador"
+                  aria-label="Modo de CPU"
                   className="grid grid-cols-3 gap-0.5 rounded-full border border-[var(--km-border-soft)] bg-black/20 p-0.5"
                 >
                   {CPU_INLINE_MODES.map((m) => {
@@ -957,8 +1154,9 @@ export function PortadaView({
                         type="button"
                         role="radio"
                         aria-checked={selected}
+                        title={`${m.label} (${m.pctHint})`}
                         onClick={() => void onSetCpuLimit(m.id)}
-                        className={`matte-press-sm h-7 cursor-pointer rounded-full px-1.5 text-[11px] whitespace-nowrap transition-all ${
+                        className={`matte-press-sm h-7 cursor-pointer rounded-full px-1.5 text-[11.5px] whitespace-nowrap transition-all ${
                           selected
                             ? "km-active-pill font-semibold"
                             : "font-medium text-[var(--km-text-secondary)] hover:text-[var(--km-text-primary)]"
@@ -977,7 +1175,7 @@ export function PortadaView({
                   onClick={() => void onToggleCpuTurbo()}
                   className="matte-press-sm flex h-8 cursor-pointer items-center justify-between rounded-[12px] border border-[var(--km-border-soft)] bg-black/15 px-3 text-[12px] font-medium text-[var(--km-text-primary)] transition-colors hover:bg-white/[0.08]"
                 >
-                  <span>Modo Turbo</span>
+                  <span>Turbo Boost</span>
                   <span
                     className={`relative inline-flex h-[16px] w-[28px] shrink-0 items-center rounded-full p-[2px] transition-colors ${
                       turboEnabled
@@ -1040,18 +1238,13 @@ export function PortadaView({
 
         return (
           <div className="km-glass flex w-[336px] flex-col gap-2.5 rounded-[20px] px-4.5 py-3.5">
-            {/* Cabecera compacta colapsable (espejo exacto de CPU) */}
             <button
               type="button"
               onClick={() => {
                 if (!editLayoutMode) setGpuExpanded((prev) => !prev);
               }}
               aria-expanded={gpuExpanded}
-              title={
-                gpuExpanded
-                  ? "Ocultar detalles de GPU"
-                  : "Ver detalles de las gráficas detectadas"
-              }
+              title={gpuExpanded ? "Ocultar detalles" : "Detalles de GPU"}
               className="flex w-full cursor-pointer flex-col gap-2.5 bg-transparent p-0 text-left"
             >
               <div className="flex w-full items-center justify-between gap-2">
@@ -1060,7 +1253,8 @@ export function PortadaView({
                     GPU
                   </span>
                   {(hasDedicatedGpu && !dgpuSuspended) ||
-                  (hasSingleIgpu && typeof integratedGpu?.usagePct === "number") ? (
+                  (hasSingleIgpu &&
+                    typeof integratedGpu?.usagePct === "number") ? (
                     <span className="font-mono-num text-[14.5px] font-semibold text-[var(--km-text-primary)]">
                       {gpuUsage}%
                     </span>
@@ -1135,7 +1329,6 @@ export function PortadaView({
               <ThinBar value={gpuUsage} />
             </button>
 
-            {/* Detalle expandido de todas las GPUs detectadas en el equipo */}
             {gpuExpanded ? (
               <div
                 onPointerDown={(e) => e.stopPropagation()}
@@ -1154,13 +1347,13 @@ export function PortadaView({
                             : "km-active-pill"
                         }`}
                       >
-                        {dgpuSuspended ? "Reposo D3cold" : "Activa"}
+                        {dgpuSuspended ? "D3cold" : "Activa"}
                       </span>
                     </div>
 
                     {dgpuSuspended ? (
                       <span className="text-[11.5px] text-[var(--km-text-muted)]">
-                        GPU dedicada · Ahorro profundo (0 W)
+                        En reposo (0 W)
                       </span>
                     ) : (
                       <div className="font-mono-num flex items-center justify-between gap-2 text-[11.5px] text-[var(--km-text-secondary)]">
@@ -1192,34 +1385,24 @@ export function PortadaView({
                       <span className="shrink-0 rounded-full bg-white/[0.08] px-2 py-0.5 text-[10.5px] font-medium text-[var(--km-text-primary)]">
                         {integratedGpu.powerState === "suspended"
                           ? "Reposo"
-                          : "Activa"}
+                          : "Integrada"}
                       </span>
                     </div>
 
                     <div className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--km-text-secondary)]">
-                      <span>Gráficos integrados</span>
+                      <span>
+                        {igpuTemp !== null ? `${igpuTemp}°C` : "Memoria compartida"}
+                      </span>
                       <span className="font-mono-num text-[var(--km-text-primary)]">
-                        {igpuFreqText
-                          ? igpuFreqText
-                          : igpuTemp !== null
-                            ? `${igpuTemp}°C`
-                            : "Memoria compartida"}
+                        {igpuFreqText ?? "Activa"}
                       </span>
                     </div>
-
-                    {igpuFreqText ? (
-                      <span className="text-[11px] text-[var(--km-text-muted)]">
-                        {igpuTemp !== null
-                          ? `${igpuTemp}°C · Memoria compartida`
-                          : "Memoria compartida"}
-                      </span>
-                    ) : null}
                   </div>
                 ) : null}
 
                 {!dedicatedGpu && !integratedGpu ? (
                   <span className="text-[12px] text-[var(--km-text-muted)]">
-                    Gráficos estándar del sistema
+                    Gráficos del sistema
                   </span>
                 ) : null}
               </div>
@@ -1306,17 +1489,15 @@ export function PortadaView({
                       </div>
                       <input
                         type="range"
-                        min={0}
+                        min={10}
                         max={100}
                         step={5}
                         disabled={fanBusy}
-                        value={fanSliderPct}
+                        value={Math.max(10, fanSliderPct)}
                         aria-label="Velocidad manual de ventiladores"
                         onChange={(e) => {
                           const val = Number(e.target.value);
-                          setFanManualSelected(
-                            val > 0 && val !== 50 && val !== 100,
-                          );
+                          setFanManualSelected(val !== 50 && val !== 100);
                           setFanSliderPct(val);
                         }}
                         onPointerUp={(e) =>
@@ -1333,7 +1514,7 @@ export function PortadaView({
                       />
                     </div>
                     <span className="font-mono-num w-9 shrink-0 text-right text-[11.5px] font-semibold text-[var(--km-text-heading)]">
-                      {fanSliderPct}%
+                      {Math.max(10, fanSliderPct)}%
                     </span>
                   </div>
                 ) : null}
@@ -1390,82 +1571,14 @@ export function PortadaView({
           </div>
         );
 
-      case "cpuControl":
-        return (
-          <div className="km-glass flex w-[336px] flex-col gap-2.5 rounded-[20px] px-4.5 py-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[13px] font-semibold text-[var(--km-text-heading)]">
-                Control CPU
-              </span>
-              <span className="font-mono-num text-[12px] font-medium text-[var(--km-text-muted)]">
-                {hw.cpuMaxPerfPct}%
-              </span>
-            </div>
-
-            <div
-              onPointerDown={(e) => e.stopPropagation()}
-              className="flex flex-col gap-2"
-            >
-              <div
-                role="radiogroup"
-                aria-label="Perfil de procesador"
-                className="grid grid-cols-3 gap-0.5 rounded-full border border-[var(--km-border-soft)] bg-black/20 p-0.5"
-              >
-                {POWER_MODES.map((m) => {
-                  const selected = hw.powerMode === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => void onSelectPowerMode(m.id)}
-                      className={`matte-press-sm h-7 cursor-pointer rounded-full px-2 text-[11.5px] transition-all ${
-                        selected
-                          ? "km-active-pill font-semibold"
-                          : "font-medium text-[var(--km-text-secondary)] hover:text-[var(--km-text-primary)]"
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                role="switch"
-                aria-checked={turboEnabled}
-                onClick={() => void onToggleCpuTurbo()}
-                className="matte-press-sm flex h-8 cursor-pointer items-center justify-between rounded-[12px] border border-[var(--km-border-soft)] bg-black/15 px-3 text-[12px] font-medium text-[var(--km-text-primary)] transition-colors hover:bg-white/[0.08]"
-              >
-                <span>Modo Turbo</span>
-                <span
-                  className={`relative inline-flex h-[16px] w-[28px] shrink-0 items-center rounded-full p-[2px] transition-colors ${
-                    turboEnabled
-                      ? "bg-[var(--km-accent)]"
-                      : "bg-[var(--km-track)]"
-                  }`}
-                >
-                  <span
-                    className={`h-[12px] w-[12px] rounded-full shadow-xs transition-transform duration-200 ${
-                      turboEnabled
-                        ? "translate-x-[12px] bg-[var(--km-accent-fg)]"
-                        : "translate-x-0 bg-[var(--km-switch-knob-off)]"
-                    }`}
-                  />
-                </span>
-              </button>
-            </div>
-          </div>
-        );
-
       case "clock":
         return <ClockWidgetCard />;
     }
   };
 
-  const useFreeCanvas = layout.customized || editLayoutMode;
+  const stackOrder = layout.order.filter(
+    (id) => id !== "clock" && layout.widgets[id]?.visible,
+  );
 
   return (
     <>
@@ -1493,7 +1606,7 @@ export function PortadaView({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => toggleWidget(item.id)}
+                  onClick={() => handleToggleCatalogWidget(item.id)}
                   className={`matte-press-sm h-7.5 cursor-pointer rounded-full px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
                     enabled
                       ? "km-active-pill"
@@ -1510,18 +1623,17 @@ export function PortadaView({
               className="mx-0.5 h-4.5 w-px bg-[var(--km-divider)]"
             />
 
-            {/* Botón de silencio/sonido del ajuste magnético */}
             <button
               type="button"
               onClick={toggleSnapSound}
               aria-label={
                 layout.snapSoundEnabled
-                  ? "Silenciar sonido de ajuste"
-                  : "Activar sonido de ajuste"
+                  ? "Silenciar guías"
+                  : "Activar sonido de guías"
               }
               title={
                 layout.snapSoundEnabled
-                  ? "Sonido de ajuste activado"
+                  ? "Sonido de ajuste activo"
                   : "Sonido de ajuste silenciado"
               }
               className={`matte-press-sm flex h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-full transition-colors ${
@@ -1531,7 +1643,13 @@ export function PortadaView({
               }`}
             >
               {layout.snapSoundEnabled ? (
-                <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <svg
+                  width="13.5"
+                  height="13.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                >
                   <path
                     d="M11 5L6 9H3V15H6L11 19V5Z"
                     stroke="currentColor"
@@ -1546,7 +1664,13 @@ export function PortadaView({
                   />
                 </svg>
               ) : (
-                <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <svg
+                  width="13.5"
+                  height="13.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                >
                   <path
                     d="M11 5L6 9H3V15H6L11 19V5Z"
                     stroke="currentColor"
@@ -1594,7 +1718,7 @@ export function PortadaView({
           }}
           className="relative my-2 flex min-h-0 flex-1 items-center justify-end"
         >
-          {/* Guías magnéticas de simetría (1px translúcidas, solo durante el arrastre) */}
+          {/* Guías magnéticas de simetría durante arrastre */}
           {editLayoutMode && draggingState
             ? activeGuides.map((guide) =>
                 guide.orientation === "vertical" ? (
@@ -1616,41 +1740,103 @@ export function PortadaView({
             : null}
 
           {!useFreeCanvas ? (
-            <aside
-              aria-label="Resumen de sensores"
-              className="pointer-events-auto flex flex-col gap-2.5"
-            >
-              {DEFAULT_STACK_ORDER.map((id) =>
-                layout.widgets[id].visible ? (
+            <>
+              {layout.widgets.clock.visible ? (
+                <div
+                  ref={(node) => {
+                    widgetRefs.current.clock = node;
+                  }}
+                  style={
+                    naturalSizes.clock
+                      ? {
+                          width: `${getScaledSize("clock").width}px`,
+                          height: `${getScaledSize("clock").height}px`,
+                        }
+                      : undefined
+                  }
+                  className="pointer-events-auto absolute top-2 left-0"
+                >
                   <div
-                    key={id}
                     ref={(node) => {
-                      widgetRefs.current[id] = node;
-                      contentRefs.current[id] = node;
+                      contentRefs.current.clock = node;
+                    }}
+                    style={{
+                      transform:
+                        layout.widgets.clock.scale === 1
+                          ? undefined
+                          : `scale(${layout.widgets.clock.scale})`,
+                      transformOrigin: "top left",
+                      width: "max-content",
                     }}
                   >
-                    {renderWidgetContent(id)}
+                    {renderWidgetContent("clock")}
                   </div>
-                ) : null,
-              )}
-            </aside>
+                </div>
+              ) : null}
+
+              <aside
+                aria-label="Sensores"
+                className="pointer-events-auto flex max-h-full flex-col items-end gap-2.5 overflow-y-auto py-1"
+              >
+                {stackOrder.map((id) => {
+                  const scale = layout.widgets[id].scale ?? 1;
+                  const natural = naturalSizes[id];
+                  const scaledSize = getScaledSize(id);
+                  return (
+                    <div
+                      key={id}
+                      ref={(node) => {
+                        widgetRefs.current[id] = node;
+                      }}
+                      style={
+                        natural
+                          ? {
+                              width: `${scaledSize.width}px`,
+                              height: `${scaledSize.height}px`,
+                            }
+                          : undefined
+                      }
+                      className="shrink-0"
+                    >
+                      <div
+                        ref={(node) => {
+                          contentRefs.current[id] = node;
+                        }}
+                        style={{
+                          transform: scale === 1 ? undefined : `scale(${scale})`,
+                          transformOrigin: "top left",
+                          width: "max-content",
+                        }}
+                      >
+                        {renderWidgetContent(id)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </aside>
+            </>
           ) : (
-            WIDGET_CATALOG.map(({ id }) => {
+            layout.order.map((id) => {
               const placement = layout.widgets[id];
-              if (!placement.visible) return null;
+              if (!placement?.visible) return null;
 
               const isDragging = draggingState?.id === id;
               const scale = placement.scale ?? 1;
               const natural = naturalSizes[id];
               const scaledSize = getScaledSize(id);
-              const maxX = Math.max(0, canvasSize.width - scaledSize.width);
-              const maxY = Math.max(0, canvasSize.height - scaledSize.height);
+              const resolved = reflowedCanvasRects[id];
+              const fallbackMaxX = Math.max(
+                0,
+                canvasSize.width - scaledSize.width,
+              );
+
               const leftPx = isDragging
                 ? draggingState.liveLeft
-                : Math.round(placement.xPct * maxX);
+                : (resolved?.left ?? Math.round(placement.xPct * fallbackMaxX));
               const topPx = isDragging
                 ? draggingState.liveTop
-                : Math.round(placement.yPct * maxY);
+                : (resolved?.top ??
+                  Math.round(placement.yPct * canvasSize.height));
 
               const showScaleControls =
                 editLayoutMode &&
@@ -1679,17 +1865,21 @@ export function PortadaView({
                     transform: `translate3d(${leftPx}px, ${topPx}px, 0)`,
                     width: natural ? `${scaledSize.width}px` : undefined,
                     height: natural ? `${scaledSize.height}px` : undefined,
+                    transition: isDragging
+                      ? "none"
+                      : "transform 210ms var(--km-ease)",
                   }}
                   className={`pointer-events-auto absolute top-0 left-0 will-change-transform ${
                     editLayoutMode ? "km-widget-editable" : ""
                   } ${isDragging ? "km-widget-dragging" : ""}`}
                 >
-                  {/* Píldora discreta de escala individual (− 100% +) solo en Editar portada */}
                   {showScaleControls ? (
                     <div
                       data-scale-controls="true"
                       onPointerDown={(e) => e.stopPropagation()}
-                      className="km-glass-pill animate-overlay-in absolute -top-9 right-0 z-30 flex h-7 items-center gap-0.5 rounded-full px-1"
+                      className={`km-glass-pill animate-overlay-in absolute right-0 z-30 flex h-7 items-center gap-0.5 rounded-full px-1 ${
+                        topPx < 38 ? "top-2 right-2" : "-top-8.5"
+                      }`}
                     >
                       <button
                         type="button"
@@ -1706,7 +1896,7 @@ export function PortadaView({
                       <button
                         type="button"
                         onClick={() => setWidgetScale(id, 1)}
-                        title="Restablecer al 100%"
+                        title="Restablecer escala (100%)"
                         className="font-mono-num cursor-pointer rounded-full px-1.5 text-[11px] font-medium text-[var(--km-text-secondary)] hover:text-[var(--km-text-heading)]"
                       >
                         {Math.round(scale * 100)}%
@@ -1726,7 +1916,6 @@ export function PortadaView({
                     </div>
                   ) : null}
 
-                  {/* Contenido escalado desde esquina superior izquierda sin distorsionar su layout interno */}
                   <div
                     ref={(node) => {
                       contentRefs.current[id] = node;
@@ -1796,7 +1985,7 @@ export function PortadaView({
                   }}
                   className="km-active-pill matte-press-sm cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium"
                 >
-                  Abrir Componentes
+                  Componentes
                 </button>
                 <button
                   type="button"
@@ -1815,18 +2004,17 @@ export function PortadaView({
           </div>
         ) : null}
 
-        {/* Fila inferior: selector discreto de fondo + dock limpio de una sola fila */}
+        {/* Fila inferior: selector discreto de fondo + dock */}
         <div className="relative flex items-end justify-center">
-          {/* Inferior izquierda: cápsula discreta de galería / cambio de wallpaper */}
           <div className="pointer-events-auto absolute bottom-0 left-0 flex items-center">
             <div className="km-glass-pill flex h-10 items-center gap-1 rounded-full px-1.5">
               <button
                 type="button"
                 onClick={onSelectWallpaperFolder}
-                aria-label="Elegir carpeta de fondos"
+                aria-label="Carpeta de fondos"
                 title={
                   folderName
-                    ? `Carpeta actual: ${folderName} (${totalSlides}) · Cambiar carpeta`
+                    ? `${folderName} (${totalSlides}) · Cambiar carpeta`
                     : "Elegir carpeta de fondos"
                 }
                 className="matte-press-sm flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--km-text-secondary)] transition-colors hover:bg-white/10 hover:text-[var(--km-text-primary)]"
@@ -1902,9 +2090,8 @@ export function PortadaView({
             </div>
           </div>
 
-          {/* Centro inferior: Dock limpio de una sola fila (legibilidad optimizada 1080p) */}
+          {/* Dock central */}
           <div className="km-glass-pill pointer-events-auto flex max-w-[calc(100vw-220px)] flex-wrap items-center justify-center gap-2 rounded-full px-3 py-2.5">
-            {/* Selector segmentado de perfil: Silencio | Equilibrado | Turbo */}
             <div
               role="radiogroup"
               aria-label="Perfil de rendimiento"
@@ -1940,7 +2127,7 @@ export function PortadaView({
                 />
                 <DockInlineSwitch
                   label="Batería 80%"
-                  title="Limita la carga al 80% para cuidar la salud de la batería"
+                  title="Limitar carga al 80%"
                   enabled={hw.batteryLimiter}
                   onToggle={() => void onToggleBatteryLimiter()}
                 />
@@ -1955,7 +2142,7 @@ export function PortadaView({
                 />
                 <DockInlineSwitch
                   label="Max Fan"
-                  title="Ventiladores al máximo para enfriar rápidamente el equipo"
+                  title="Ventiladores al 100%"
                   enabled={hw.maxFan}
                   onToggle={() => void onToggleMaxFan()}
                 />
@@ -1967,7 +2154,6 @@ export function PortadaView({
               className="h-4.5 w-px bg-[var(--km-divider)]"
             />
 
-            {/* Perfiles rápidos con píldora alternable + chevron para gestor emergente sobre el dock */}
             {dockPreset ? (
               <div ref={presetWrapRef} className="relative flex items-center">
                 <div
@@ -1983,8 +2169,8 @@ export function PortadaView({
                     onClick={() => void onTogglePreset(dockPreset)}
                     title={
                       dockPresetActive
-                        ? `«${dockPreset.name}» activo · Pulsa para volver a Equilibrado y Auto`
-                        : `Activar «${dockPreset.name}» (${formatPresetSummary(dockPreset)})`
+                        ? `${dockPreset.name} activo · Pulsa para volver a Equilibrado`
+                        : `${dockPreset.name} (${formatPresetSummary(dockPreset)})`
                     }
                     className="matte-press-sm flex h-full cursor-pointer items-center bg-transparent pr-2.5 pl-4 text-[13.5px] font-medium whitespace-nowrap text-current transition-colors hover:bg-white/[0.08] disabled:opacity-55"
                   >
@@ -2007,8 +2193,8 @@ export function PortadaView({
                       setPresetPopoverOpen((prev) => !prev);
                     }}
                     aria-expanded={presetPopoverOpen}
-                    aria-label="Gestionar perfiles rápidos"
-                    title="Cambiar o editar perfiles rápidos"
+                    aria-label="Perfiles rápidos"
+                    title="Perfiles rápidos"
                     className="matte-press-sm flex h-full w-7 cursor-pointer items-center justify-center bg-transparent text-current opacity-80 transition-colors hover:bg-white/[0.1] hover:opacity-100"
                   >
                     <svg
@@ -2032,7 +2218,6 @@ export function PortadaView({
                   </button>
                 </div>
 
-                {/* Popover de Perfiles rápidos sobre el dock */}
                 {presetPopoverOpen ? (
                   <div
                     role="dialog"
@@ -2149,7 +2334,7 @@ export function PortadaView({
                           value={draftName}
                           onChange={(e) => setDraftName(e.target.value)}
                           maxLength={28}
-                          placeholder="Ej. Modo Juego, Noche, DOTA"
+                          placeholder="Nombre del perfil"
                           className="matte-input w-full rounded-[11px] px-3 py-1.5 text-[12.5px]"
                         />
 
@@ -2192,7 +2377,7 @@ export function PortadaView({
                           disabled={draftName.trim().length === 0}
                           className="km-active-pill matte-press-sm h-8 w-full cursor-pointer rounded-full text-[12px] font-semibold disabled:opacity-45"
                         >
-                          {editingPresetId ? "Guardar cambios" : "Guardar perfil"}
+                          Guardar
                         </button>
                       </form>
                     ) : null}
@@ -2223,9 +2408,7 @@ export function PortadaView({
                     type="button"
                     onClick={() => void onTogglePauseRecording()}
                     title={
-                      recorderStatus.phase === "paused"
-                        ? "Reanudar grabación"
-                        : "Pausar grabación"
+                      recorderStatus.phase === "paused" ? "Reanudar" : "Pausar"
                     }
                     aria-label={
                       recorderStatus.phase === "paused"
@@ -2260,7 +2443,7 @@ export function PortadaView({
                   <button
                     type="button"
                     onClick={() => void onStopRecording()}
-                    title="Detener y guardar grabación"
+                    title="Detener grabación"
                     aria-label="Detener grabación"
                     style={{
                       backgroundColor: "var(--km-rec-red)",
@@ -2293,7 +2476,7 @@ export function PortadaView({
                     setRecordMenuOpen((prev) => !prev);
                   }}
                   aria-expanded={recordMenuOpen}
-                  title="Grabar pantalla, sonido o GIF"
+                  title="Grabar pantalla"
                   className={`matte-press-sm flex h-9 cursor-pointer items-center gap-2 rounded-full border px-4 text-[13.5px] font-medium whitespace-nowrap transition-colors ${
                     recordMenuOpen
                       ? "km-active-pill"
@@ -2301,16 +2484,17 @@ export function PortadaView({
                   }`}
                 >
                   <span
-                    aria-hidden="true"
-                    className="h-2 w-2 shrink-0 rounded-full bg-current opacity-80"
+                    style={{ backgroundColor: "var(--km-rec-red)" }}
+                    className="h-2 w-2 shrink-0 rounded-full"
                   />
-                  <span>Grabar pantalla</span>
+                  <span>Grabar</span>
                 </button>
               )}
 
               {recordMenuOpen ? (
                 <div
                   role="menu"
+                  aria-label="Opciones de grabación"
                   className="km-glass-pill animate-overlay-in absolute right-0 bottom-[calc(100%+14px)] z-35 flex w-[256px] flex-col gap-0.5 rounded-[20px] p-2"
                 >
                   {RECORDING_OPTIONS.map((opt) => (
@@ -2327,7 +2511,7 @@ export function PortadaView({
                       <span className="text-[12.5px] font-medium text-[var(--km-text-primary)]">
                         {opt.label}
                       </span>
-                      <span className="text-[11.5px] text-[var(--km-text-muted)]">
+                      <span className="text-[11px] text-[var(--km-text-muted)]">
                         {opt.hint}
                       </span>
                     </button>
@@ -2343,13 +2527,13 @@ export function PortadaView({
                         setRecordMenuOpen(false);
                         void onLaunchSpectacle();
                       }}
-                      className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[12px] px-3 py-1.5 text-left transition-colors hover:bg-white/10"
+                      className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[12px] px-3 py-2 text-left transition-colors hover:bg-white/10"
                     >
                       <span className="text-[12.5px] text-[var(--km-text-secondary)]">
-                        Usar Spectacle
+                        Abrir Spectacle
                       </span>
                       <span className="text-[11px] text-[var(--km-text-muted)]">
-                        Sistema
+                        Captura
                       </span>
                     </button>
                   ) : null}
@@ -2361,10 +2545,10 @@ export function PortadaView({
                       setRecordMenuOpen(false);
                       void onOpenRecordingsFolder();
                     }}
-                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[12px] px-3 py-1.5 text-left transition-colors hover:bg-white/10"
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[12px] px-3 py-2 text-left transition-colors hover:bg-white/10"
                   >
                     <span className="text-[12.5px] text-[var(--km-text-secondary)]">
-                      Carpeta de grabaciones
+                      Grabaciones
                     </span>
                     <span className="font-mono-num text-[11px] text-[var(--km-text-muted)]">
                       Abrir
@@ -2378,10 +2562,28 @@ export function PortadaView({
             <button
               type="button"
               onClick={onEnterMiniPill}
-              title="Cambiar a cápsula flotante compacta siempre visible"
-              className="matte-press-sm flex h-9 cursor-pointer items-center rounded-full border border-transparent bg-white/[0.06] px-4 text-[13.5px] font-medium whitespace-nowrap text-[var(--km-text-secondary)] transition-colors hover:bg-white/[0.11] hover:text-[var(--km-text-primary)]"
+              aria-label="Modo Píldora"
+              title="Modo Píldora"
+              className="matte-press-sm flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/[0.06] text-[var(--km-text-secondary)] transition-colors hover:bg-white/[0.11] hover:text-[var(--km-text-primary)]"
             >
-              <span>Modo Píldora</span>
+              <svg
+                width="14.5"
+                height="14.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+              >
+                <rect
+                  x="3.5"
+                  y="7.5"
+                  width="17"
+                  height="9"
+                  rx="4.5"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                />
+                <circle cx="8.5" cy="12" r="1.5" fill="currentColor" />
+              </svg>
             </button>
           </div>
         </div>
