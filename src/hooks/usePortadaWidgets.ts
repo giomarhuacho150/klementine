@@ -1,10 +1,60 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { hydrateUiState, patchUiState } from "../utils/uiStateStore";
 
-export type PortadaWidgetId = "cpu" | "gpu" | "fans" | "system" | "clock";
+export type PortadaWidgetId =
+  | "cpu"
+  | "gpu"
+  | "fans"
+  | "system"
+  | "clock"
+  | "music"
+  | "apps"
+  | "audio";
 
 export const MIN_WIDGET_SCALE = 0.85;
 export const MAX_WIDGET_SCALE = 1.25;
 export const WIDGET_SCALE_STEP = 0.05;
+
+export const COMPACT_VIEWPORT_WIDTH = 1320;
+export const COMPACT_VIEWPORT_HEIGHT = 860;
+export const NARROW_VIEWPORT_WIDTH = 1140;
+
+export const WIDGET_FALLBACK_DIMENSIONS: Record<
+  PortadaWidgetId,
+  { width: number; height: number }
+> = {
+  cpu: { width: 372, height: 96 },
+  gpu: { width: 372, height: 96 },
+  fans: { width: 372, height: 158 },
+  system: { width: 372, height: 184 },
+  clock: { width: 256, height: 112 },
+  music: { width: 324, height: 116 },
+  apps: { width: 340, height: 224 },
+  audio: { width: 324, height: 132 },
+};
+
+export const WIDGET_COMPACT_FALLBACK_DIMENSIONS: Record<
+  PortadaWidgetId,
+  { width: number; height: number }
+> = {
+  cpu: { width: 312, height: 78 },
+  gpu: { width: 312, height: 78 },
+  fans: { width: 312, height: 136 },
+  system: { width: 312, height: 156 },
+  clock: { width: 196, height: 84 },
+  music: { width: 286, height: 104 },
+  apps: { width: 296, height: 176 },
+  audio: { width: 286, height: 118 },
+};
+
+export function getWidgetFallbackDimensions(
+  id: PortadaWidgetId,
+  compact: boolean,
+): { width: number; height: number } {
+  return compact
+    ? WIDGET_COMPACT_FALLBACK_DIMENSIONS[id]
+    : WIDGET_FALLBACK_DIMENSIONS[id];
+}
 
 export interface WidgetPlacement {
   visible: boolean;
@@ -32,6 +82,9 @@ export const WIDGET_CATALOG: { id: PortadaWidgetId; label: string }[] = [
   { id: "fans", label: "Ventiladores" },
   { id: "system", label: "Sistema" },
   { id: "clock", label: "Reloj" },
+  { id: "music", label: "Música" },
+  { id: "apps", label: "Apps abiertas" },
+  { id: "audio", label: "Audio" },
 ];
 
 export const DEFAULT_WIDGET_ORDER: PortadaWidgetId[] = [
@@ -40,6 +93,9 @@ export const DEFAULT_WIDGET_ORDER: PortadaWidgetId[] = [
   "fans",
   "system",
   "clock",
+  "apps",
+  "music",
+  "audio",
 ];
 
 export const DEFAULT_PORTADA_LAYOUT: PortadaLayoutState = {
@@ -47,13 +103,60 @@ export const DEFAULT_PORTADA_LAYOUT: PortadaLayoutState = {
   snapSoundEnabled: true,
   order: DEFAULT_WIDGET_ORDER,
   widgets: {
-    cpu: { visible: true, xPct: 1, yPct: 0.14, scale: 1 },
-    gpu: { visible: true, xPct: 1, yPct: 0.27, scale: 1 },
-    fans: { visible: true, xPct: 1, yPct: 0.4, scale: 1 },
-    system: { visible: true, xPct: 1, yPct: 0.61, scale: 1 },
-    clock: { visible: false, xPct: 0, yPct: 0.02, scale: 1 },
+    cpu: { visible: true, xPct: 1, yPct: 0.04, scale: 1 },
+    gpu: { visible: true, xPct: 1, yPct: 0.19, scale: 1 },
+    fans: { visible: true, xPct: 1, yPct: 0.34, scale: 1 },
+    system: { visible: true, xPct: 1, yPct: 0.6, scale: 1 },
+    clock: { visible: true, xPct: 0, yPct: 0.02, scale: 1 },
+    apps: { visible: false, xPct: 0, yPct: 0.25, scale: 1 },
+    music: { visible: false, xPct: 0, yPct: 0.6, scale: 1 },
+    audio: { visible: false, xPct: 0, yPct: 0.78, scale: 1 },
   },
 };
+
+function cloneDefaultLayout(snapSoundEnabled = true): PortadaLayoutState {
+  return {
+    customized: false,
+    snapSoundEnabled,
+    order: [...DEFAULT_WIDGET_ORDER],
+    widgets: {
+      cpu: { ...DEFAULT_PORTADA_LAYOUT.widgets.cpu },
+      gpu: { ...DEFAULT_PORTADA_LAYOUT.widgets.gpu },
+      fans: { ...DEFAULT_PORTADA_LAYOUT.widgets.fans },
+      system: { ...DEFAULT_PORTADA_LAYOUT.widgets.system },
+      clock: { ...DEFAULT_PORTADA_LAYOUT.widgets.clock },
+      apps: { ...DEFAULT_PORTADA_LAYOUT.widgets.apps },
+      music: { ...DEFAULT_PORTADA_LAYOUT.widgets.music },
+      audio: { ...DEFAULT_PORTADA_LAYOUT.widgets.audio },
+    },
+  };
+}
+
+const layoutSubscribers = new Set<(next: PortadaLayoutState) => void>();
+
+function writeLayoutEverywhere(next: PortadaLayoutState, immediate: boolean) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignorar errores de cuota
+  }
+  patchUiState({ portadaLayout: next }, immediate);
+}
+
+/**
+ * Restablece el diseño de portada de forma síncrona y atómica:
+ * actualiza React vivo, localStorage y ui-state.json en disco al instante
+ * para que entrar/salir de Modo Píldora conserve siempre el estado limpio.
+ */
+export function resetPortadaLayoutNow(): PortadaLayoutState {
+  const current = loadLayoutFromLocalStorage();
+  const next = cloneDefaultLayout(current.snapSoundEnabled);
+  writeLayoutEverywhere(next, true);
+  for (const listener of layoutSubscribers) {
+    listener(next);
+  }
+  return next;
+}
 
 function clamp01(value: unknown, fallback: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
@@ -96,11 +199,48 @@ function sanitizeOrder(rawOrder: unknown): PortadaWidgetId[] {
   return result;
 }
 
-function loadLayout(): PortadaLayoutState {
+export function sanitizePortadaLayout(
+  parsed: Partial<PortadaLayoutState> | null | undefined,
+): PortadaLayoutState {
+  if (!parsed || typeof parsed !== "object") {
+    return DEFAULT_PORTADA_LAYOUT;
+  }
+
+  const rawWidgets =
+    (parsed.widgets as Record<string, Partial<WidgetPlacement>> | undefined) ??
+    {};
+
+  const widgets = { ...DEFAULT_PORTADA_LAYOUT.widgets };
+  for (const { id } of WIDGET_CATALOG) {
+    const def = DEFAULT_PORTADA_LAYOUT.widgets[id];
+    const item = rawWidgets[id];
+    if (item && typeof item === "object") {
+      widgets[id] = {
+        visible:
+          typeof item.visible === "boolean" ? item.visible : def.visible,
+        xPct: clamp01(item.xPct, def.xPct),
+        yPct: clamp01(item.yPct, def.yPct),
+        scale: clampScale(item.scale, def.scale),
+      };
+    }
+  }
+
+  return {
+    customized: Boolean(parsed.customized),
+    snapSoundEnabled:
+      typeof parsed.snapSoundEnabled === "boolean"
+        ? parsed.snapSoundEnabled
+        : true,
+    order: sanitizeOrder(parsed.order),
+    widgets,
+  };
+}
+
+export function loadLayoutFromLocalStorage(): PortadaLayoutState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      // Migración limpia desde v1: conserva preferencia de sonido y visibilidad de widgets válidos (ignorando cpuControl eliminado)
+      // Migración limpia desde v1: conserva preferencia de sonido y visibilidad de widgets válidos
       const legacyRaw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
       if (!legacyRaw) return DEFAULT_PORTADA_LAYOUT;
       const legacy = JSON.parse(legacyRaw) as {
@@ -131,49 +271,48 @@ function loadLayout(): PortadaLayoutState {
       };
     }
 
-    const parsed = JSON.parse(raw) as Partial<PortadaLayoutState>;
-    const rawWidgets =
-      parsed.widgets ?? ({} as Record<string, Partial<WidgetPlacement>>);
-
-    const widgets = { ...DEFAULT_PORTADA_LAYOUT.widgets };
-    for (const { id } of WIDGET_CATALOG) {
-      const def = DEFAULT_PORTADA_LAYOUT.widgets[id];
-      const item = rawWidgets[id];
-      if (item && typeof item === "object") {
-        widgets[id] = {
-          visible:
-            typeof item.visible === "boolean" ? item.visible : def.visible,
-          xPct: clamp01(item.xPct, def.xPct),
-          yPct: clamp01(item.yPct, def.yPct),
-          scale: clampScale(item.scale, def.scale),
-        };
-      }
-    }
-
-    return {
-      customized: Boolean(parsed.customized),
-      snapSoundEnabled:
-        typeof parsed.snapSoundEnabled === "boolean"
-          ? parsed.snapSoundEnabled
-          : true,
-      order: sanitizeOrder(parsed.order),
-      widgets,
-    };
+    return sanitizePortadaLayout(
+      JSON.parse(raw) as Partial<PortadaLayoutState>,
+    );
   } catch {
     return DEFAULT_PORTADA_LAYOUT;
   }
 }
 
 export function usePortadaWidgets() {
-  const [layout, setLayout] = useState<PortadaLayoutState>(loadLayout);
+  const [layout, setLayout] = useState<PortadaLayoutState>(
+    loadLayoutFromLocalStorage,
+  );
+  const hydratedRef = useRef(false);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(layout));
-    } catch {
-      // Ignorar errores de cuota
-    }
-  }, [layout]);
+    layoutSubscribers.add(setLayout);
+    let cancelled = false;
+    void hydrateUiState().then((disk) => {
+      if (cancelled) return;
+      hydratedRef.current = true;
+      setLayout(sanitizePortadaLayout(disk.portadaLayout));
+    });
+    return () => {
+      cancelled = true;
+      layoutSubscribers.delete(setLayout);
+    };
+  }, []);
+
+  const persistLayout = useCallback(
+    (next: PortadaLayoutState, immediate = false) => {
+      if (immediate || hydratedRef.current) {
+        writeLayoutEverywhere(next, immediate);
+      } else {
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignorar errores de cuota
+        }
+      }
+    },
+    [],
+  );
 
   const snapshotPositions = useCallback(
     (
@@ -195,14 +334,16 @@ export function usePortadaWidgets() {
             yPct: clamp01(pos.yPct, nextWidgets[id].yPct),
           };
         }
-        return {
+        const next: PortadaLayoutState = {
           ...prev,
           customized: prev.customized || markCustomized,
           widgets: nextWidgets,
         };
+        persistLayout(next, false);
+        return next;
       });
     },
-    [],
+    [persistLayout],
   );
 
   const commitCanvasDrop = useCallback(
@@ -225,15 +366,17 @@ export function usePortadaWidgets() {
             yPct: clamp01(pos.yPct, nextWidgets[id].yPct),
           };
         }
-        return {
+        const next: PortadaLayoutState = {
           ...prev,
           customized: true,
           order: nextOrder ? sanitizeOrder(nextOrder) : prev.order,
           widgets: nextWidgets,
         };
+        persistLayout(next, true);
+        return next;
       });
     },
-    [],
+    [persistLayout],
   );
 
   const toggleWidget = useCallback(
@@ -244,7 +387,7 @@ export function usePortadaWidgets() {
       setLayout((prev) => {
         const nextVisible = !prev.widgets[id].visible;
         const current = prev.widgets[id];
-        return {
+        const next: PortadaLayoutState = {
           ...prev,
           widgets: {
             ...prev.widgets,
@@ -262,39 +405,50 @@ export function usePortadaWidgets() {
             },
           },
         };
+        persistLayout(next, true);
+        return next;
       });
     },
-    [],
+    [persistLayout],
   );
 
   const setWidgetScale = useCallback(
     (id: PortadaWidgetId, nextScale: number) => {
-      setLayout((prev) => ({
-        ...prev,
-        widgets: {
-          ...prev.widgets,
-          [id]: {
-            ...prev.widgets[id],
-            scale: clampScale(nextScale, prev.widgets[id].scale),
+      setLayout((prev) => {
+        const next: PortadaLayoutState = {
+          ...prev,
+          widgets: {
+            ...prev.widgets,
+            [id]: {
+              ...prev.widgets[id],
+              scale: clampScale(nextScale, prev.widgets[id].scale),
+            },
           },
-        },
-      }));
+        };
+        persistLayout(next, false);
+        return next;
+      });
     },
-    [],
+    [persistLayout],
   );
 
   const toggleSnapSound = useCallback(() => {
-    setLayout((prev) => ({
-      ...prev,
-      snapSoundEnabled: !prev.snapSoundEnabled,
-    }));
-  }, []);
+    setLayout((prev) => {
+      const next: PortadaLayoutState = {
+        ...prev,
+        snapSoundEnabled: !prev.snapSoundEnabled,
+      };
+      persistLayout(next, true);
+      return next;
+    });
+  }, [persistLayout]);
 
   const resetLayout = useCallback(() => {
-    setLayout((prev) => ({
-      ...DEFAULT_PORTADA_LAYOUT,
-      snapSoundEnabled: prev.snapSoundEnabled,
-    }));
+    setLayout((prev) => {
+      const next = cloneDefaultLayout(prev.snapSoundEnabled);
+      writeLayoutEverywhere(next, true);
+      return next;
+    });
   }, []);
 
   return {

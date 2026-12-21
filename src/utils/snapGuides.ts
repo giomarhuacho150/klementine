@@ -21,7 +21,10 @@ export interface SnapResult {
 }
 
 export const SNAP_THRESHOLD_PX = 8;
-export const WIDGET_STACK_GAP_PX = 10;
+export const WIDGET_STACK_GAP_PX = 12;
+export const WIDGET_COMPACT_STACK_GAP_PX = 10;
+export const WIDGET_SAFE_TOP_MARGIN_PX = 14;
+export const WIDGET_SAFE_BOTTOM_MARGIN_PX = 36;
 
 interface AxisCandidate {
   snapped: number;
@@ -42,8 +45,8 @@ function horizontalOverlapPx(
 
 /**
  * Resuelve en vivo las posiciones finales de los widgets visibles aplicando empuje
- * vertical dinámico (reflow) cuando una tarjeta crece (desplegables de CPU/GPU,
- * deslizador de ventiladores o aumento de escala), garantizando cero solapamientos.
+ * vertical dinámico (reflow) por columna independiente, preservando SIEMPRE el
+ * orden vertical original y garantizando cero solapamientos.
  */
 export function resolveReflowedWidgetRects<T extends string>(params: {
   items: {
@@ -57,12 +60,16 @@ export function resolveReflowedWidgetRects<T extends string>(params: {
   canvasWidth: number;
   canvasHeight: number;
   gap?: number;
+  topSafeMargin?: number;
+  bottomSafeMargin?: number;
 }): Record<T, { left: number; top: number; width: number; height: number }> {
   const {
     items,
     canvasWidth,
     canvasHeight,
     gap = WIDGET_STACK_GAP_PX,
+    topSafeMargin = WIDGET_SAFE_TOP_MARGIN_PX,
+    bottomSafeMargin = WIDGET_SAFE_BOTTOM_MARGIN_PX,
   } = params;
 
   const out = {} as Record<
@@ -71,59 +78,114 @@ export function resolveReflowedWidgetRects<T extends string>(params: {
   >;
   if (items.length === 0) return out;
 
+  const minY = Math.max(0, Math.round(topSafeMargin));
+  const maxBottomY =
+    canvasHeight > 0
+      ? Math.max(minY, Math.round(canvasHeight - bottomSafeMargin))
+      : Number.POSITIVE_INFINITY;
+
+  // IMPORTANTE: jamás recortar `desiredTop` con `maxBottomY - height` antes de ordenar,
+  // ya que tarjetas más altas (p. ej. Sistema) saltarían por encima de tarjetas más bajas (Ventiladores).
   const working = items
     .map((item) => {
       const maxLeft = Math.max(0, canvasWidth - item.width);
       return {
         ...item,
         left: Math.round(Math.max(0, Math.min(maxLeft, item.desiredLeft))),
-        top: Math.round(Math.max(0, item.desiredTop)),
+        top: Math.round(Math.max(minY, item.desiredTop)),
       };
     })
     .sort((a, b) => {
-      const dy = a.top - b.top;
+      const dy = a.desiredTop - b.desiredTop;
       if (Math.abs(dy) > 4) return dy;
       return a.orderIndex - b.orderIndex;
     });
 
-  // 1. Empuje vertical hacia abajo (reflow en cascada para tarjetas en la misma columna)
-  for (let i = 0; i < working.length; i++) {
-    const curr = working[i];
-    for (let j = 0; j < i; j++) {
-      const prev = working[j];
-      if (horizontalOverlapPx(curr.left, curr.width, prev.left, prev.width) > 14) {
-        const minAllowedTop = prev.top + prev.height + gap;
-        if (curr.top < minAllowedTop) {
-          curr.top = minAllowedTop;
+  // Agrupa widgets en columnas independientes (componentes conexos con solapamiento horizontal > 14px)
+  const n = working.length;
+  const visited = new Array<boolean>(n).fill(false);
+  const columns: (typeof working)[] = [];
+
+  for (let i = 0; i < n; i++) {
+    if (visited[i]) continue;
+    const queue = [i];
+    visited[i] = true;
+    const componentIndices: number[] = [];
+
+    while (queue.length > 0) {
+      const idx = queue.shift()!;
+      componentIndices.push(idx);
+      const a = working[idx];
+      for (let j = 0; j < n; j++) {
+        if (visited[j]) continue;
+        const b = working[j];
+        if (horizontalOverlapPx(a.left, a.width, b.left, b.width) > 6) {
+          visited[j] = true;
+          queue.push(j);
         }
       }
     }
+
+    componentIndices.sort((a, b) => a - b);
+    columns.push(componentIndices.map((idx) => working[idx]));
   }
 
-  // 2. Si al expandir varias tarjetas el bloque rebasa el borde inferior del lienzo,
-  // aprovecha el margen superior disponible manteniendo intacta la separación mínima.
-  if (canvasHeight > 0) {
-    let maxBottom = 0;
-    let minTop = Number.POSITIVE_INFINITY;
-    for (const item of working) {
-      maxBottom = Math.max(maxBottom, item.top + item.height);
-      minTop = Math.min(minTop, item.top);
+  for (const col of columns) {
+    // 1. Empuje vertical hacia abajo preservando orden estricto y separación mínima `gap`
+    for (let i = 0; i < col.length; i++) {
+      const curr = col[i];
+      if (curr.top < minY) curr.top = minY;
+      for (let j = 0; j < i; j++) {
+        const prev = col[j];
+        if (
+          horizontalOverlapPx(curr.left, curr.width, prev.left, prev.width) > 6
+        ) {
+          const minAllowedTop = prev.top + prev.height + gap;
+          if (curr.top < minAllowedTop) {
+            curr.top = minAllowedTop;
+          }
+        }
+      }
     }
 
-    if (maxBottom > canvasHeight && minTop > 0 && Number.isFinite(minTop)) {
-      const shiftUp = Math.min(minTop, maxBottom - canvasHeight);
-      if (shiftUp > 0) {
-        for (const item of working) {
-          item.top = Math.max(0, Math.round(item.top - shiftUp));
+    // 2. Si la columna excede `maxBottomY`, comprime huecos vacíos desde abajo hacia arriba
+    //    y luego re-valida desde `minY` hacia abajo para garantizar cero solapamientos.
+    if (Number.isFinite(maxBottomY)) {
+      let colMaxBottom = 0;
+      for (const item of col) {
+        colMaxBottom = Math.max(colMaxBottom, item.top + item.height);
+      }
+
+      if (colMaxBottom > maxBottomY) {
+        for (let i = col.length - 1; i >= 0; i--) {
+          const curr = col[i];
+          let maxAllowedBottom = maxBottomY;
+          for (let k = i + 1; k < col.length; k++) {
+            const next = col[k];
+            if (
+              horizontalOverlapPx(curr.left, curr.width, next.left, next.width) >
+              6
+            ) {
+              maxAllowedBottom = Math.min(maxAllowedBottom, next.top - gap);
+            }
+          }
+          if (curr.top + curr.height > maxAllowedBottom) {
+            curr.top = Math.round(maxAllowedBottom - curr.height);
+          }
         }
-        // Revalida separación mínima tras compactar hacia arriba
-        for (let i = 0; i < working.length; i++) {
-          const curr = working[i];
+
+        // 3. Re-validación estricta de arriba a abajo: nunca cruza `minY` ni permite solapamientos.
+        //    Si la suma de alturas supera `maxBottomY`, el contenedor seguro con scroll absorbe el exceso.
+        for (let i = 0; i < col.length; i++) {
+          const curr = col[i];
+          if (curr.top < minY) {
+            curr.top = minY;
+          }
           for (let j = 0; j < i; j++) {
-            const prev = working[j];
+            const prev = col[j];
             if (
               horizontalOverlapPx(curr.left, curr.width, prev.left, prev.width) >
-              14
+              6
             ) {
               const minAllowedTop = prev.top + prev.height + gap;
               if (curr.top < minAllowedTop) {
@@ -139,13 +201,33 @@ export function resolveReflowedWidgetRects<T extends string>(params: {
   for (const item of working) {
     out[item.id] = {
       left: item.left,
-      top: item.top,
+      top: Math.max(minY, Math.round(item.top)),
       width: item.width,
       height: item.height,
     };
   }
 
   return out;
+}
+
+/**
+ * Calcula la altura mínima del escenario interno de widgets para que el scroll
+ * seguro encima del dock muestre siempre hasta la última tarjeta con aire inferior.
+ */
+export function computeSafeStageHeight(
+  rects: Partial<Record<string, { top: number; height: number }>>,
+  viewportHeight: number,
+  bottomSafeMargin = WIDGET_SAFE_BOTTOM_MARGIN_PX,
+): number {
+  let maxBottom = Math.max(0, Math.round(viewportHeight));
+  for (const rect of Object.values(rects)) {
+    if (!rect) continue;
+    maxBottom = Math.max(
+      maxBottom,
+      Math.round(rect.top + rect.height + bottomSafeMargin),
+    );
+  }
+  return maxBottom;
 }
 
 /**
@@ -181,12 +263,15 @@ export function settleDroppedColumnLayout<T extends string>(params: {
     gap = WIDGET_STACK_GAP_PX,
   } = params;
 
+  const minY = WIDGET_SAFE_TOP_MARGIN_PX;
+  const maxBottomY = Math.max(minY, canvasHeight - WIDGET_SAFE_BOTTOM_MARGIN_PX);
+
   const updated = rectsBeforeDrop.map((r) =>
     r.id === droppedId
       ? {
           ...r,
           left: Math.max(0, Math.min(Math.max(0, canvasWidth - r.width), droppedLeft)),
-          top: Math.max(0, Math.min(Math.max(0, canvasHeight - r.height), droppedTop)),
+          top: Math.max(minY, Math.min(Math.max(minY, maxBottomY - r.height), droppedTop)),
         }
       : { ...r },
   );
@@ -242,7 +327,7 @@ export function settleDroppedColumnLayout<T extends string>(params: {
         droppedItem.top,
         nonDroppedPeers[0]?.top ?? droppedItem.top,
       );
-      let cursorY = Math.max(0, stackStartTop);
+      let cursorY = Math.max(WIDGET_SAFE_TOP_MARGIN_PX, stackStartTop);
       for (const peer of columnPeers) {
         peer.top = cursorY;
         cursorY += peer.height + gap;
@@ -308,10 +393,11 @@ export function computeMagneticSnap(params: {
     threshold = SNAP_THRESHOLD_PX,
   } = params;
 
+  const minY = WIDGET_SAFE_TOP_MARGIN_PX;
   const maxX = Math.max(0, canvasWidth - width);
-  const maxY = Math.max(0, canvasHeight - height);
+  const maxY = Math.max(minY, canvasHeight - WIDGET_SAFE_BOTTOM_MARGIN_PX - height);
   const clampedLeft = Math.max(0, Math.min(maxX, rawLeft));
-  const clampedTop = Math.max(0, Math.min(maxY, rawTop));
+  const clampedTop = Math.max(minY, Math.min(maxY, rawTop));
 
   let bestX: AxisCandidate | null = null;
   let bestY: AxisCandidate | null = null;
@@ -335,7 +421,7 @@ export function computeMagneticSnap(params: {
     key: string,
     kind: AxisCandidate["kind"],
   ) => {
-    if (snapped < 0 || snapped > maxY) return;
+    if (snapped < minY || snapped > maxY) return;
     const dist = Math.abs(clampedTop - snapped);
     if (dist <= threshold && (!bestY || dist < bestY.dist)) {
       bestY = { snapped, dist, guidePos, key, kind };

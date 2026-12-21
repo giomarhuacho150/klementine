@@ -1,0 +1,52 @@
+# Maintainer: Klementine Contributors <https://github.com/giomarhuacho150/klementine>
+# Template for the AUR `klementine-bin` package.
+# Before publishing a release:
+#   1. Replace `SKIP` in `sha256sums_x86_64` with the actual SHA-256 of Klementine_${pkgver}_amd64.deb
+#      (e.g., `updpkgsums` or `sha256sum Klementine_1.3.0_amd64.deb`).
+#   2. Copy this file to `PKGBUILD` and generate `.SRCINFO` with `makepkg --printsrcinfo > .SRCINFO`.
+
+pkgname=klementine-bin
+pkgver=1.3.0
+pkgrel=1
+pkgdesc="Lightweight native hardware, thermal & desktop control center for Linux"
+arch=('x86_64')
+url="https://github.com/giomarhuacho150/klementine"
+license=('MIT')
+depends=(
+    'gtk3'
+    'webkit2gtk-4.1'
+    'libayatana-appindicator'
+    'polkit'
+    'hicolor-icon-theme'
+)
+optdepends=(
+    'gpu-screen-recorder: Hardware-accelerated screen recording & passive background instant replay'
+    'ffmpeg: Screen recording audio/video fallback and clip encoding'
+    'spectacle: Quick screenshot capture on KDE Plasma'
+    'curl: In-app update checks and feedback submission'
+    'asusctl: Fan & profile control on ASUS ROG/TUF laptops'
+)
+provides=('klementine')
+conflicts=('klementine' 'klementine-git')
+options=('!strip' '!emptydirs')
+
+source_x86_64=(
+    "Klementine_${pkgver}_amd64.deb::https://github.com/giomarhuacho150/klementine/releases/download/v${pkgver}/Klementine_${pkgver}_amd64.deb"
+)
+# Replace 'SKIP' with the release SHA-256 checksum before uploading to AUR
+sha256sums_x86_64=('SKIP')
+
+package() {
+    bsdtar -xf "${srcdir}/data.tar."* -C "${pkgdir}/"
+
+    # Normalize permissions for helper binary and Polkit policy/rules bundled by Tauri's .deb
+    if [[ -f "${pkgdir}/usr/local/bin/klementine-helper" ]]; then
+        chmod 0755 "${pkgdir}/usr/local/bin/klementine-helper"
+    fi
+    if [[ -f "${pkgdir}/etc/polkit-1/rules.d/50-klementine.rules" ]]; then
+        chmod 0644 "${pkgdir}/etc/polkit-1/rules.d/50-klementine.rules"
+    fi
+    if [[ -f "${pkgdir}/usr/share/polkit-1/actions/org.cachyos.klementine.policy" ]]; then
+        chmod 0644 "${pkgdir}/usr/share/polkit-1/actions/org.cachyos.klementine.policy"
+    fi
+}

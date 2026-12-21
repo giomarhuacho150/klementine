@@ -604,8 +604,10 @@ pub fn is_essential_compositor_or_self_process(name: &str) -> bool {
 fn format_fan_mode(mode: FanModeId, pct: [u8; 2]) -> String {
     match mode {
         FanModeId::Auto => "Auto".to_string(),
-        FanModeId::Breeze => "Brisa 50%".to_string(),
-        FanModeId::Turbo => "Max Fan 100%".to_string(),
+        FanModeId::Curve => format!("Curva {}%", pct[0]),
+        FanModeId::Breeze => format!("Brisa {}%", if pct[0] > 0 { pct[0] } else { 55 }),
+        FanModeId::Turbo => format!("Turbo {}%", if pct[0] > 0 { pct[0] } else { 85 }),
+        FanModeId::Max => "Max Fan 100%".to_string(),
         FanModeId::Manual => format!("Manual {}%/{}%", pct[0], pct[1]),
     }
 }
@@ -826,6 +828,7 @@ pub fn evaluate_diagnostic_snapshot(snap: &DiagnosticRawSnapshot) -> DeepDiagnos
     let cool_overkill_max = snap.max_fan && max_system_temp < 55.0;
     let cool_overkill_manual = !snap.max_fan
         && snap.fan_mode != FanModeId::Auto
+        && snap.fan_mode != FanModeId::Curve
         && max_manual_pct >= 50
         && max_system_temp < 55.0;
     let hot_insufficient_airflow = max_system_temp > 80.0

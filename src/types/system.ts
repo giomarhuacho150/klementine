@@ -1,6 +1,55 @@
 export type PowerModeId = "quiet" | "balanced" | "turbo";
 
-export type FanModeId = "auto" | "breeze" | "turbo" | "manual";
+export type FanModeId = "auto" | "curve" | "breeze" | "turbo" | "max" | "manual";
+
+export type FanBackendKind =
+  | "linuwu-sense"
+  | "asus-ctl"
+  | "think-pad-acpi"
+  | "dell-smm-hwmon"
+  | "generic-hwmon-pwm"
+  | "read-only";
+
+export type FanCurvePresetId =
+  | "silenciosa"
+  | "equilibrada"
+  | "gaming"
+  | "personalizada";
+
+export interface FanCurvePoint {
+  tempC: number;
+  fanPct: number;
+}
+
+export interface FanCurveConfig {
+  preset: FanCurvePresetId;
+  points: FanCurvePoint[];
+  hysteresisC: number;
+  smoothingSecs: number;
+}
+
+export type ManualFanPreset = "breeze" | "turbo" | "custom";
+
+export type FanArbiterMode =
+  | { kind: "auto" }
+  | { kind: "curve" }
+  | { kind: "manual"; percent: number; preset?: ManualFanPreset | null }
+  | { kind: "maxfan" };
+
+export interface FanArbiterSnapshot {
+  revision?: number;
+  mode: FanModeId;
+  arbiterMode: FanArbiterMode;
+  targetPct: number;
+  activePreset: ManualFanPreset | null;
+  curve: FanCurveConfig;
+  backend: FanBackendKind;
+  writable: boolean;
+  watchdogActive: boolean;
+  previewActive?: boolean;
+  lastEvalTempC: number | null;
+  hardware: HardwareState;
+}
 
 export type CpuLimitMode = "eco" | "gaming" | "turbo" | "custom";
 
@@ -11,7 +60,10 @@ export type HardwareBackend = "linuwu-sense" | "asus" | "acpi" | "universal";
 export interface BackendCapabilities {
   fanControl: boolean;
   fanSensors: boolean;
+  fanBackend?: FanBackendKind;
   batteryLimiter: boolean;
+  batteryLimitSupported?: boolean;
+  hasBattery?: boolean;
   cpuEpp: boolean;
   raplPower: boolean;
 }
@@ -27,6 +79,7 @@ export interface DetectedGpu {
 export interface SystemProfile {
   appVersion: string;
   distroName: string;
+  desktopEnv?: string;
   kernelVersion: string;
   vendor: string;
   modelName: string;
@@ -41,13 +94,18 @@ export interface SystemProfile {
 
 export interface HardwareState {
   batteryLimiter: boolean;
+  batteryLimitSupported?: boolean;
+  hasBattery?: boolean;
   maxFan: boolean;
   fanMode: FanModeId;
   fanSpeedPct: [number, number];
+  fanBackend?: FanBackendKind;
+  fanControlWritable?: boolean;
   powerMode: PowerModeId;
   cpuEpp: string;
   cpuMaxPerfPct: number;
   cpuLimitMode: CpuLimitMode;
+  cpuTurboEnabled?: boolean;
   nitroSenseAvailable: boolean;
   helperInstalled: boolean;
 }
@@ -133,16 +191,26 @@ export interface SystemMetrics {
   boardName: string;
   cpuUsage: number;
   cpuTempC: number;
+  cpuPeakTempC?: number | null;
   cpuFreqGhz: number;
   gpuUsage: number;
   gpuTempC: number;
+  gpuPeakTempC?: number | null;
   gpuPowerW: number;
   totalPowerW: number;
   dgpuSuspended: boolean;
   ramUsedGb: number;
   ramTotalGb: number;
+  ramAvailableGb?: number;
+  ramCachedGb?: number;
   ssdUsagePercent: number;
+  ssdUsedGb?: number;
+  ssdTotalGb?: number;
+  diskFreeGb?: number;
+  diskTotalGb?: number;
   batteryPercent: number;
+  hasBattery?: boolean;
+  batteryLimitSupported?: boolean;
   batteryHealthPct: number | null;
   batteryCycles: number | null;
   batteryStatus: string | null;
@@ -176,23 +244,41 @@ export type AdaptiveColorIntensity = "subtle" | "vivid";
 
 export type WindowTransparency = "solid" | "ambient";
 
+export type SurfaceStyle = "crystal" | "smoked" | "matte";
+
+export type ReplayDurationSecs = 30 | 180 | 300;
+
+export type LanguagePreference = "auto" | "es" | "en";
+
+export type ResolvedLanguage = "es" | "en";
+
 export interface AppSettings {
   telemetryIntervalMs: TelemetryIntervalMs;
   motionPreference: MotionPreference;
   appearanceMode: AppearanceMode;
   adaptiveColorIntensity: AdaptiveColorIntensity;
   windowTransparency: WindowTransparency;
+  surfaceStyle: SurfaceStyle;
+  glassOpacity: number;
+  ambientTint: number;
+  borderGlow: boolean;
+  wallpaperPositionY: number;
   showWelcomeOnStart: boolean;
   minimizeToTrayOnClose: boolean;
+  autoBatterySaver: boolean;
   pauseWhenHidden: boolean;
   thermalAlertsEnabled: boolean;
+  replayEnabled: boolean;
+  replayDurationSecs: ReplayDurationSecs;
+  language: LanguagePreference;
 }
 
 export type SettingsSection =
-  | "Salud del PC"
   | "Apariencia"
-  | "Componentes"
-  | "Actualizaciones";
+  | "Ventiladores"
+  | "Mi equipo"
+  | "Diagnóstico"
+  | "General";
 
 export type UpdateStatus =
   | "update_available"
@@ -292,6 +378,7 @@ export interface StartupState {
   monitoringPaused: boolean;
   miniPillMode: boolean;
   windowVisible: boolean;
+  resolvedLanguage?: ResolvedLanguage;
 }
 
 export type FindingSeverity = "critical" | "improvable" | "optimal";
@@ -351,6 +438,14 @@ export interface UserPreset {
   fanSpeedPct: [number, number];
 }
 
+export interface AppProfileRule {
+  id: string;
+  appName: string;
+  matchKey: string;
+  presetId: string;
+  enabled: boolean;
+}
+
 export type RecordingMode = "video" | "sound" | "mic" | "sound_mic" | "gif";
 
 export type RecordingPhase =
@@ -372,6 +467,9 @@ export interface RecorderStatus {
   gsrBackend: GsrBackend | null;
   hasFfmpeg: boolean;
   hasSpectacle: boolean;
+  replayActive: boolean;
+  replaySaving: boolean;
+  replayDurationSecs: ReplayDurationSecs;
 }
 
 export interface RecorderFinishedEvent {
@@ -379,4 +477,51 @@ export interface RecorderFinishedEvent {
   dir: string;
   isGif: boolean;
   message: string;
+}
+
+export type MediaPlaybackStatus = "Playing" | "Paused" | "Stopped";
+export type MediaControlAction = "play_pause" | "next" | "previous";
+
+export interface MediaStatus {
+  available: boolean;
+  playerName: string;
+  title: string;
+  artist: string;
+  album: string;
+  status: MediaPlaybackStatus;
+  artDataUrl: string | null;
+}
+
+export interface RunningAppItem {
+  id: string;
+  name: string;
+  processCount: number;
+  ramMb: number;
+  cpuPercent: number;
+  iconDataUrl: string | null;
+  pids: number[];
+}
+
+export type AudioSinkKind =
+  | "speakers"
+  | "headphones"
+  | "hdmi"
+  | "bluetooth"
+  | "other";
+
+export interface AudioSink {
+  id: string;
+  name: string;
+  description: string;
+  isDefault: boolean;
+  kind: AudioSinkKind;
+}
+
+export interface AudioStatus {
+  available: boolean;
+  volumePercent: number;
+  muted: boolean;
+  defaultSinkId: string;
+  defaultSinkName: string;
+  sinks: AudioSink[];
 }

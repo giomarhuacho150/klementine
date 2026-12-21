@@ -262,48 +262,108 @@ pub async fn extract_image_dominant_color(path: String) -> Result<DominantColorR
         .map_err(|e| format!("Error al analizar la imagen: {e}"))?
 }
 
+pub(crate) fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "linux")]
+fn build_thumbnail_data_url_sync(path: &str) -> Result<String, String> {
+    let img_path = Path::new(path);
+    if !img_path.is_file() {
+        return Err("El archivo de imagen no existe.".to_string());
+    }
+    let pixbuf = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(img_path, 192, 108, true)
+        .map_err(|e| format!("No se pudo generar miniatura: {e}"))?;
+    let bytes = pixbuf
+        .save_to_bufferv("jpeg", &[("quality", "76")])
+        .map_err(|e| format!("No se pudo codificar miniatura: {e}"))?;
+    Ok(format!("data:image/jpeg;base64,{}", encode_base64(&bytes)))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn build_thumbnail_data_url_sync(_path: &str) -> Result<String, String> {
+    Err("Miniaturas nativas disponibles solo en Linux.".to_string())
+}
+
 #[tauri::command]
-pub fn list_local_images(folder_path: String, app: AppHandle) -> Result<Vec<LocalWallpaper>, String> {
-    let dir = Path::new(&folder_path);
-    if !dir.exists() || !dir.is_dir() {
+pub async fn get_wallpaper_thumbnail(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || build_thumbnail_data_url_sync(&path))
+        .await
+        .map_err(|e| format!("Error generando miniatura: {e}"))?
+}
+
+#[tauri::command]
+pub async fn list_local_images(
+    folder_path: String,
+    app: AppHandle,
+) -> Result<Vec<LocalWallpaper>, String> {
+    let dir_check = Path::new(&folder_path);
+    if !dir_check.exists() || !dir_check.is_dir() {
         return Err("La ruta seleccionada no es una carpeta válida.".to_string());
     }
 
     // Explicitly register selected folder in Tauri's runtime asset protocol scope
-    let _ = app.asset_protocol_scope().allow_directory(dir, false);
+    let _ = app.asset_protocol_scope().allow_directory(dir_check, false);
 
-    let entries = fs::read_dir(dir)
-        .map_err(|e| format!("No se pudo leer la carpeta seleccionada: {e}"))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = Path::new(&folder_path);
+        let entries = fs::read_dir(dir)
+            .map_err(|e| format!("No se pudo leer la carpeta seleccionada: {e}"))?;
 
-    let mut images: Vec<LocalWallpaper> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            if !path.is_file() {
-                return None;
-            }
-            let ext = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| e.to_ascii_lowercase())?;
-            if !IMAGE_EXTENSIONS.contains(&ext.as_str()) {
-                return None;
-            }
-            let name = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("Imagen")
-                .to_string();
-            let full_path = path.to_string_lossy().into_owned();
-            Some(LocalWallpaper {
-                name,
-                path: full_path,
+        let mut images: Vec<LocalWallpaper> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                if !path.is_file() {
+                    return None;
+                }
+                let ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())?;
+                if !IMAGE_EXTENSIONS.contains(&ext.as_str()) {
+                    return None;
+                }
+                let name = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Imagen")
+                    .to_string();
+                let full_path = path.to_string_lossy().into_owned();
+                Some(LocalWallpaper {
+                    name,
+                    path: full_path,
+                })
             })
-        })
-        .collect();
+            .collect();
 
-    images.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    Ok(images)
+        images.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        Ok(images)
+    })
+    .await
+    .map_err(|e| format!("Error leyendo la carpeta de fondos: {e}"))?
 }
 
 #[cfg(test)]
@@ -411,5 +471,14 @@ mod tests {
         assert_eq!(bw, None, "B&W image must fall back to neutral charcoal");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encodes_base64_correctly() {
+        assert_eq!(encode_base64(b""), "");
+        assert_eq!(encode_base64(b"f"), "Zg==");
+        assert_eq!(encode_base64(b"fo"), "Zm8=");
+        assert_eq!(encode_base64(b"foo"), "Zm9v");
+        assert_eq!(encode_base64(b"Klementine"), "S2xlbWVudGluZQ==");
     }
 }

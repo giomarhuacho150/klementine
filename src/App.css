@@ -1,90 +1,120 @@
 @import "tailwindcss";
 
 /* =========================================================
-   Klementine v1.2.0 — Clementine-Style Frosted Glass System
+   Klementine — Lightweight Frosted Glass System (Zero Live Blur)
    ========================================================= */
 
 :root,
 html[data-theme="dark"] {
     color-scheme: dark;
     --km-bg: #070a12;
+    --km-wallpaper-blurred: none;
+    --km-glass-opacity: 0.54;
+    --km-ambient-tint: 0.65;
+    --km-vp-w: 100vw;
+    --km-vp-h: 100vh;
+    --km-bg-w: 100vw;
+    --km-bg-h: 100vh;
+    --km-bg-ox: 0px;
+    --km-bg-oy: 0px;
+    --km-wallpaper-pos-y: 28%;
 
-    /* Frosted Glass Material (Translúcido default) */
-    --km-glass-blur: blur(26px) saturate(150%);
-    --km-glass-blur-modal: blur(36px) saturate(165%);
-    --km-glass-bg: rgba(14, 18, 27, 0.56);
-    --km-glass-bg-hover: rgba(20, 26, 38, 0.68);
-    --km-glass-pill-bg: rgba(14, 18, 27, 0.60);
-    --km-glass-pill-hover: rgba(24, 30, 44, 0.74);
-    --km-glass-modal-bg: rgba(13, 16, 24, 0.66);
-    --km-glass-sidebar-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(0, 0, 0, 0.16) 100%);
-    --km-glass-card-bg: rgba(255, 255, 255, 0.065);
+    /* Superficie equilibrada (proyección estática alineada al viewport — 0% CPU en reposo) */
+    --km-glass-bg: rgba(14, 19, 29, 0.72);
+    --km-glass-bg-hover: rgba(20, 27, 40, 0.82);
+    --km-glass-pill-bg: rgba(14, 19, 29, 0.78);
+    --km-glass-pill-hover: rgba(24, 31, 46, 0.88);
+    --km-glass-tint: linear-gradient(155deg, rgba(16, 22, 34, 0.49) 0%, rgba(10, 14, 24, 0.6) 100%);
+    --km-glass-tint-hover: linear-gradient(155deg, rgba(22, 30, 46, 0.55) 0%, rgba(12, 17, 29, 0.64) 100%);
+    --km-glass-pill-tint: linear-gradient(180deg, rgba(16, 22, 34, 0.56) 0%, rgba(10, 14, 24, 0.63) 100%);
+    --km-glass-pill-tint-hover: linear-gradient(180deg, rgba(24, 32, 48, 0.62) 0%, rgba(14, 19, 32, 0.69) 100%);
+    --km-glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 36%, rgba(255, 255, 255, 0) 64%);
+    --km-glass-border-tint: rgba(255, 255, 255, 0.21);
+    --km-glass-modal-bg:
+        radial-gradient(120% 80% at 0% 0%, rgba(138, 214, 255, 0.08) 0%, transparent 56%),
+        linear-gradient(160deg, rgba(20, 27, 41, 0.94) 0%, rgba(13, 18, 29, 0.96) 100%);
+    --km-glass-sidebar-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(7, 10, 18, 0.34) 100%);
+    --km-glass-card-bg: linear-gradient(165deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.04) 100%);
     --km-glass-card-hover: rgba(255, 255, 255, 0.105);
-    --km-input-bg: rgba(7, 10, 17, 0.45);
-    --km-input-placeholder: rgba(196, 208, 224, 0.45);
+    --km-subcard-bg: rgba(255, 255, 255, 0.048);
+    --km-subcard-hover: rgba(255, 255, 255, 0.09);
+    --km-pill-surface: linear-gradient(180deg, rgba(22, 30, 44, 0.9) 0%, rgba(13, 18, 29, 0.94) 100%);
+    --km-pill-drawer-surface: linear-gradient(180deg, rgba(19, 26, 39, 0.96) 0%, rgba(12, 16, 26, 0.98) 100%);
+    --km-floating-menu-bg: linear-gradient(165deg, rgba(20, 27, 40, 0.96) 0%, rgba(12, 17, 27, 0.98) 100%);
+    --km-card-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+    --km-chip-bg: rgba(255, 255, 255, 0.075);
+    --km-chip-hover: rgba(255, 255, 255, 0.14);
+    --km-segment-bg: rgba(0, 0, 0, 0.22);
+    --km-slider-thumb-bg: #f8fbff;
+    --km-slider-thumb-border: rgba(8, 14, 24, 0.28);
+    --km-input-bg: rgba(7, 10, 17, 0.56);
+    --km-input-placeholder: rgba(206, 218, 235, 0.58);
 
     /* Borders & Specular Highlights */
-    --km-border: rgba(255, 255, 255, 0.14);
-    --km-border-hover: rgba(255, 255, 255, 0.24);
-    --km-border-soft: rgba(255, 255, 255, 0.09);
-    --km-divider: rgba(255, 255, 255, 0.10);
-    --km-specular: inset 0 1px 0 rgba(255, 255, 255, 0.2);
-    --km-specular-soft: inset 0 1px 0 rgba(255, 255, 255, 0.13);
+    --km-border: rgba(255, 255, 255, 0.17);
+    --km-border-hover: rgba(255, 255, 255, 0.3);
+    --km-border-soft: rgba(255, 255, 255, 0.11);
+    --km-divider: rgba(255, 255, 255, 0.12);
+    --km-specular: inset 0 1px 0 rgba(255, 255, 255, 0.26);
+    --km-specular-soft: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 
     /* Shadows */
     --km-shadow-card:
-        0 14px 34px rgba(0, 0, 0, 0.34),
-        0 3px 10px rgba(0, 0, 0, 0.18),
-        var(--km-specular-soft);
+        0 14px 34px rgba(0, 0, 0, 0.36),
+        0 3px 10px rgba(0, 0, 0, 0.2),
+        var(--km-specular),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
     --km-shadow-pill:
-        0 16px 40px rgba(0, 0, 0, 0.42),
-        0 4px 12px rgba(0, 0, 0, 0.22),
-        var(--km-specular);
+        0 16px 38px rgba(0, 0, 0, 0.42),
+        0 4px 12px rgba(0, 0, 0, 0.24),
+        var(--km-specular),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.09);
     --km-shadow-modal:
-        0 36px 96px rgba(0, 0, 0, 0.62),
-        0 10px 30px rgba(0, 0, 0, 0.34),
+        0 28px 72px rgba(0, 0, 0, 0.62),
+        0 8px 24px rgba(0, 0, 0, 0.34),
         var(--km-specular);
 
-    /* Typography */
-    --km-text-heading: rgba(250, 252, 255, 0.98);
-    --km-text-primary: rgba(244, 248, 255, 0.94);
-    --km-text-strong: rgba(232, 239, 250, 0.88);
-    --km-text-secondary: rgba(218, 228, 242, 0.74);
-    --km-text-muted: rgba(196, 209, 226, 0.56);
-    --km-text-faint: rgba(176, 192, 212, 0.42);
+    /* Typography — mayor contraste y legibilidad cómoda a 1080p */
+    --km-text-heading: rgba(252, 254, 255, 0.99);
+    --km-text-primary: rgba(246, 250, 255, 0.95);
+    --km-text-strong: rgba(236, 242, 252, 0.91);
+    --km-text-secondary: rgba(226, 236, 249, 0.87);
+    --km-text-muted: rgba(212, 224, 242, 0.8);
+    --km-text-faint: rgba(192, 207, 228, 0.64);
 
     /* Accent & Semantic (zero neon green) */
     --km-accent: #8ad6ff;
     --km-accent-hover: #a6e1ff;
-    --km-accent-soft: rgba(138, 214, 255, 0.17);
-    --km-accent-border: rgba(164, 224, 255, 0.42);
+    --km-accent-soft: rgba(138, 214, 255, 0.19);
+    --km-accent-border: rgba(164, 224, 255, 0.45);
     --km-accent-fg: #0b1620;
-    --km-accent-text: #eff9ff;
+    --km-accent-text: #f0faff;
 
-    --km-track: rgba(255, 255, 255, 0.14);
-    --km-switch-knob-off: rgba(234, 240, 248, 0.86);
+    --km-track: rgba(255, 255, 255, 0.16);
+    --km-switch-knob-off: rgba(238, 243, 250, 0.9);
     --km-switch-knob-on: #ffffff;
-    --km-dot-inactive: rgba(186, 198, 214, 0.48);
+    --km-dot-inactive: rgba(186, 198, 214, 0.54);
 
-    --km-thermal-warm: #f0b56d;
-    --km-thermal-hot: #f2838c;
+    --km-thermal-warm: #f2bc74;
+    --km-thermal-hot: #f68b94;
+    --km-healthy-teal: #4dd8b4;
     --km-rec-red: #f26c78;
-    --km-danger: #ff94a2;
-    --km-danger-soft: rgba(255, 118, 138, 0.16);
-    --km-danger-border: rgba(255, 148, 162, 0.38);
+    --km-danger: #ff98a5;
+    --km-danger-soft: rgba(255, 118, 138, 0.18);
+    --km-danger-border: rgba(255, 148, 162, 0.42);
 
     /* Legacy compatibility vars for shared UI controls */
     --km-surface: var(--km-glass-bg);
-    --km-surface-solid: rgba(16, 20, 29, 0.94);
-    --km-surface-elevated: rgba(255, 255, 255, 0.09);
-    --km-surface-subtle: rgba(255, 255, 255, 0.06);
-    --km-surface-hover: rgba(255, 255, 255, 0.13);
+    --km-surface-solid: rgba(16, 20, 29, 0.96);
+    --km-surface-elevated: rgba(255, 255, 255, 0.1);
+    --km-surface-subtle: rgba(255, 255, 255, 0.065);
+    --km-surface-hover: rgba(255, 255, 255, 0.14);
     --km-control-border: var(--km-accent-border);
-    --km-overlay-scrim: rgba(5, 8, 14, 0.52);
+    --km-overlay-scrim: rgba(5, 8, 14, 0.58);
     --km-overlay-card: var(--km-glass-modal-bg);
     --km-overlay-shadow: var(--km-shadow-modal);
-    --km-scroll-thumb: rgba(255, 255, 255, 0.16);
-    --km-scroll-thumb-hover: rgba(255, 255, 255, 0.28);
+    --km-scroll-thumb: rgba(255, 255, 255, 0.2);
+    --km-scroll-thumb-hover: rgba(255, 255, 255, 0.34);
 
     --km-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -97,93 +127,117 @@ html[data-theme="light"] {
     color-scheme: light;
     --km-bg: #e9ecf2;
 
-    --km-glass-bg: rgba(250, 251, 254, 0.62);
-    --km-glass-bg-hover: rgba(255, 255, 255, 0.78);
-    --km-glass-pill-bg: rgba(250, 251, 254, 0.68);
-    --km-glass-pill-hover: rgba(255, 255, 255, 0.84);
-    --km-glass-modal-bg: rgba(246, 248, 252, 0.78);
-    --km-glass-sidebar-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(235, 239, 247, 0.44) 100%);
-    --km-glass-card-bg: rgba(255, 255, 255, 0.56);
-    --km-glass-card-hover: rgba(255, 255, 255, 0.74);
-    --km-input-bg: rgba(255, 255, 255, 0.72);
-    --km-input-placeholder: rgba(65, 76, 92, 0.52);
+    --km-glass-bg: rgba(250, 252, 255, 0.86);
+    --km-glass-bg-hover: rgba(255, 255, 255, 0.92);
+    --km-glass-pill-bg: rgba(250, 252, 255, 0.9);
+    --km-glass-pill-hover: rgba(255, 255, 255, 0.96);
+    --km-glass-tint: linear-gradient(155deg, rgba(250, 252, 255, 0.74) 0%, rgba(238, 243, 251, 0.82) 100%);
+    --km-glass-tint-hover: linear-gradient(155deg, rgba(255, 255, 255, 0.8) 0%, rgba(242, 246, 253, 0.86) 100%);
+    --km-glass-pill-tint: linear-gradient(180deg, rgba(252, 253, 255, 0.8) 0%, rgba(240, 245, 252, 0.86) 100%);
+    --km-glass-pill-tint-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(244, 248, 254, 0.9) 100%);
+    --km-glass-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.16) 40%, rgba(255, 255, 255, 0) 68%);
+    --km-glass-border-tint: rgba(15, 23, 42, 0.16);
+    --km-glass-modal-bg: linear-gradient(160deg, rgba(250, 252, 255, 0.96) 0%, rgba(238, 243, 251, 0.98) 100%);
+    --km-glass-sidebar-bg: linear-gradient(180deg, rgba(242, 246, 252, 0.88) 0%, rgba(231, 237, 247, 0.86) 100%);
+    --km-glass-card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.88) 0%, rgba(246, 249, 254, 0.8) 100%);
+    --km-glass-card-hover: rgba(255, 255, 255, 0.94);
+    --km-subcard-bg: rgba(15, 23, 42, 0.045);
+    --km-subcard-hover: rgba(15, 23, 42, 0.085);
+    --km-pill-surface: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(241, 245, 252, 0.94) 100%);
+    --km-pill-drawer-surface: linear-gradient(180deg, rgba(251, 253, 255, 0.98) 0%, rgba(241, 245, 252, 0.98) 100%);
+    --km-floating-menu-bg: linear-gradient(165deg, rgba(252, 253, 255, 0.98) 0%, rgba(241, 246, 253, 0.98) 100%);
+    --km-card-text-shadow: none;
+    --km-chip-bg: rgba(15, 23, 42, 0.06);
+    --km-chip-hover: rgba(15, 23, 42, 0.11);
+    --km-segment-bg: rgba(15, 23, 42, 0.065);
+    --km-slider-thumb-bg: #ffffff;
+    --km-slider-thumb-border: rgba(15, 23, 42, 0.24);
+    --km-input-bg: rgba(255, 255, 255, 0.88);
+    --km-input-placeholder: rgba(58, 69, 86, 0.62);
 
-    --km-border: rgba(15, 23, 42, 0.11);
-    --km-border-hover: rgba(15, 23, 42, 0.22);
-    --km-border-soft: rgba(15, 23, 42, 0.08);
-    --km-divider: rgba(15, 23, 42, 0.085);
-    --km-specular: inset 0 1px 0 rgba(255, 255, 255, 0.88);
-    --km-specular-soft: inset 0 1px 0 rgba(255, 255, 255, 0.74);
+    --km-border: rgba(15, 23, 42, 0.145);
+    --km-border-hover: rgba(15, 23, 42, 0.26);
+    --km-border-soft: rgba(15, 23, 42, 0.105);
+    --km-divider: rgba(15, 23, 42, 0.11);
+    --km-specular: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    --km-specular-soft: inset 0 1px 0 rgba(255, 255, 255, 0.82);
 
     --km-shadow-card:
-        0 12px 30px rgba(15, 23, 42, 0.12),
-        0 2px 8px rgba(15, 23, 42, 0.06),
-        var(--km-specular-soft);
+        0 12px 28px rgba(15, 23, 42, 0.14),
+        0 3px 9px rgba(15, 23, 42, 0.075),
+        var(--km-specular),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.62);
     --km-shadow-pill:
-        0 14px 36px rgba(15, 23, 42, 0.16),
-        0 3px 10px rgba(15, 23, 42, 0.08),
-        var(--km-specular);
+        0 14px 32px rgba(15, 23, 42, 0.17),
+        0 3px 10px rgba(15, 23, 42, 0.085),
+        var(--km-specular),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.68);
     --km-shadow-modal:
-        0 32px 88px rgba(15, 23, 42, 0.22),
-        0 8px 24px rgba(15, 23, 42, 0.1),
+        0 28px 72px rgba(15, 23, 42, 0.24),
+        0 8px 24px rgba(15, 23, 42, 0.11),
         var(--km-specular);
 
-    --km-text-heading: #101622;
-    --km-text-primary: #1a2232;
-    --km-text-strong: #273247;
-    --km-text-secondary: #4a566b;
-    --km-text-muted: #667287;
-    --km-text-faint: #7d899e;
+    --km-text-heading: #0e1420;
+    --km-text-primary: #161f2f;
+    --km-text-strong: #232f44;
+    --km-text-secondary: #313d52;
+    --km-text-muted: #435066;
+    --km-text-faint: #59667c;
 
-    --km-accent: #2f7db3;
-    --km-accent-hover: #246a9b;
-    --km-accent-soft: rgba(47, 125, 179, 0.14);
-    --km-accent-border: rgba(47, 125, 179, 0.36);
+    --km-accent: #2773a8;
+    --km-accent-hover: #1e608f;
+    --km-accent-soft: rgba(39, 115, 168, 0.15);
+    --km-accent-border: rgba(39, 115, 168, 0.4);
     --km-accent-fg: #ffffff;
-    --km-accent-text: #144a70;
+    --km-accent-text: #124368;
 
-    --km-track: rgba(15, 23, 42, 0.13);
+    --km-track: rgba(15, 23, 42, 0.15);
     --km-switch-knob-off: #ffffff;
     --km-switch-knob-on: #ffffff;
-    --km-dot-inactive: rgba(100, 116, 139, 0.55);
+    --km-dot-inactive: rgba(100, 116, 139, 0.58);
 
-    --km-thermal-warm: #c77b24;
-    --km-thermal-hot: #c94652;
+    --km-thermal-warm: #b96e1a;
+    --km-thermal-hot: #c23a47;
+    --km-healthy-teal: #0f9d84;
     --km-rec-red: #d9414f;
-    --km-danger: #c63846;
-    --km-danger-soft: rgba(217, 65, 79, 0.12);
-    --km-danger-border: rgba(217, 65, 79, 0.34);
+    --km-danger: #c03240;
+    --km-danger-soft: rgba(217, 65, 79, 0.13);
+    --km-danger-border: rgba(217, 65, 79, 0.36);
 
-    --km-surface: var(--km-glass-bg);
-    --km-surface-solid: rgba(247, 249, 252, 0.96);
-    --km-surface-elevated: rgba(255, 255, 255, 0.72);
+    --km-surface: rgba(250, 252, 255, 0.86);
+    --km-surface-solid: rgba(247, 249, 252, 0.98);
+    --km-surface-elevated: rgba(255, 255, 255, 0.88);
     --km-surface-subtle: rgba(15, 23, 42, 0.055);
-    --km-surface-hover: rgba(15, 23, 42, 0.09);
+    --km-surface-hover: rgba(15, 23, 42, 0.095);
     --km-control-border: var(--km-accent-border);
-    --km-overlay-scrim: rgba(15, 23, 42, 0.34);
+    --km-overlay-scrim: rgba(15, 23, 42, 0.38);
     --km-overlay-card: var(--km-glass-modal-bg);
     --km-overlay-shadow: var(--km-shadow-modal);
-    --km-scroll-thumb: rgba(15, 23, 42, 0.18);
-    --km-scroll-thumb-hover: rgba(15, 23, 42, 0.3);
+    --km-scroll-thumb: rgba(15, 23, 42, 0.22);
+    --km-scroll-thumb-hover: rgba(15, 23, 42, 0.35);
 }
 
-/* Preferencia de densidad de cristal: Sólido (mayor opacidad para máxima lectura) */
-html[data-transparency="solid"]:not([data-theme="light"]) {
-    --km-glass-bg: rgba(14, 18, 26, 0.82);
-    --km-glass-bg-hover: rgba(22, 28, 40, 0.9);
-    --km-glass-pill-bg: rgba(15, 19, 28, 0.86);
-    --km-glass-pill-hover: rgba(25, 31, 45, 0.94);
-    --km-glass-modal-bg: rgba(14, 17, 25, 0.88);
-    --km-glass-card-bg: rgba(255, 255, 255, 0.085);
+/* Control de brillo de bordes superior (especular) */
+html[data-border-glow="off"] {
+    --km-specular: inset 0 0 0 0 transparent;
+    --km-specular-soft: inset 0 0 0 0 transparent;
 }
 
-html[data-transparency="solid"][data-theme="light"] {
-    --km-glass-bg: rgba(248, 250, 253, 0.88);
-    --km-glass-bg-hover: rgba(255, 255, 255, 0.95);
-    --km-glass-pill-bg: rgba(249, 251, 254, 0.92);
-    --km-glass-pill-hover: rgba(255, 255, 255, 0.98);
-    --km-glass-modal-bg: rgba(246, 248, 252, 0.94);
-    --km-glass-card-bg: rgba(255, 255, 255, 0.82);
+/* Profundidad sutil extra en Mate (nunca gris plano) */
+html[data-surface="matte"]:not([data-theme="light"]) {
+    --km-shadow-card:
+        0 14px 32px rgba(0, 0, 0, 0.42),
+        0 3px 10px rgba(0, 0, 0, 0.24),
+        var(--km-specular-soft),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.22);
+}
+
+html[data-surface="matte"][data-theme="light"] {
+    --km-shadow-card:
+        0 12px 26px rgba(15, 23, 42, 0.15),
+        0 2px 8px rgba(15, 23, 42, 0.08),
+        var(--km-specular-soft),
+        inset 0 -1px 0 rgba(15, 23, 42, 0.06);
 }
 
 @layer base {
@@ -202,9 +256,12 @@ html[data-transparency="solid"][data-theme="light"] {
         padding: 0;
         background-color: var(--km-bg);
         color: var(--km-text-primary);
+        font-size: 16px;
+        line-height: 1.45;
         font-family:
-            "Inter", "SF Pro Display", "SF Pro Text", "Cantarell", "Noto Sans", system-ui, -apple-system, sans-serif;
+            "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", "Cantarell", "Noto Sans", sans-serif;
         font-variant-numeric: tabular-nums;
+        font-feature-settings: "tnum" 1;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
         user-select: none;
@@ -226,9 +283,16 @@ html[data-transparency="solid"][data-theme="light"] {
     }
 }
 
-.font-mono-num {
+.font-mono-num,
+.km-tabular {
+    font-family: inherit;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+}
+
+.km-code-mono {
     font-family:
-        "JetBrains Mono", "JetBrainsMono Nerd Font", "Fira Code", ui-monospace, SFMono-Regular, monospace;
+        "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, monospace;
     font-variant-numeric: tabular-nums;
 }
 
@@ -249,7 +313,7 @@ html[data-transparency="solid"][data-theme="light"] {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: center;
+    object-position: 50% var(--km-wallpaper-pos-y, 28%);
     user-select: none;
     -webkit-user-drag: none;
 }
@@ -261,9 +325,9 @@ html[data-transparency="solid"][data-theme="light"] {
     inset: 0;
     pointer-events: none;
     background:
-        linear-gradient(180deg, rgba(6, 9, 15, 0.44) 0%, rgba(6, 9, 15, 0.08) 18%, rgba(6, 9, 15, 0) 34%),
-        linear-gradient(0deg, rgba(6, 9, 15, 0.56) 0%, rgba(6, 9, 15, 0.14) 22%, rgba(6, 9, 15, 0) 40%),
-        linear-gradient(270deg, rgba(6, 9, 15, 0.42) 0%, rgba(6, 9, 15, 0.09) 24%, rgba(6, 9, 15, 0) 44%);
+        linear-gradient(180deg, rgba(6, 9, 15, 0.46) 0%, rgba(6, 9, 15, 0.08) 18%, rgba(6, 9, 15, 0) 34%),
+        linear-gradient(0deg, rgba(6, 9, 15, 0.58) 0%, rgba(6, 9, 15, 0.14) 22%, rgba(6, 9, 15, 0) 40%),
+        linear-gradient(270deg, rgba(6, 9, 15, 0.44) 0%, rgba(6, 9, 15, 0.09) 24%, rgba(6, 9, 15, 0) 44%);
 }
 
 html[data-theme="light"] .km-portada-vignette {
@@ -274,69 +338,633 @@ html[data-theme="light"] .km-portada-vignette {
 }
 
 /* =========================================================
-   Clementine Frosted Glass Surfaces
+   Static Liquid Glass Surfaces (Viewport-Aligned, ZERO Live Blur)
    ========================================================= */
+@layer components {
+    .km-glass,
+    .km-glass-pill,
+    .km-glass-btn {
+        position: relative;
+        isolation: isolate;
+    }
+}
+
 .km-glass {
-    background:
-        linear-gradient(155deg, rgba(255, 255, 255, 0.068) 0%, rgba(255, 255, 255, 0.012) 48%, transparent 100%),
-        var(--km-glass-bg);
+    background-color: var(--km-glass-bg);
     border: 1px solid var(--km-border);
-    backdrop-filter: var(--km-glass-blur);
-    -webkit-backdrop-filter: var(--km-glass-blur);
-    box-shadow:
-        0 18px 42px rgba(0, 0, 0, 0.38),
-        0 3px 10px rgba(0, 0, 0, 0.2),
-        var(--km-specular);
-    transition:
-        background-color 220ms var(--km-ease),
-        border-color 220ms var(--km-ease),
-        box-shadow 220ms var(--km-ease),
-        transform 180ms var(--km-ease);
+    box-shadow: var(--km-shadow-card);
+    text-shadow: var(--km-card-text-shadow);
+    transition: border-color 180ms var(--km-ease);
+}
+
+.km-glass:hover {
+    border-color: var(--km-border-hover);
 }
 
 html[data-theme="light"] .km-glass {
-    background:
-        linear-gradient(155deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.14) 48%, transparent 100%),
-        var(--km-glass-bg);
+    background-color: var(--km-glass-bg);
     box-shadow: var(--km-shadow-card);
 }
 
 .km-glass-pill {
-    background: var(--km-glass-pill-bg);
+    background-color: var(--km-glass-pill-bg);
     border: 1px solid var(--km-border);
-    backdrop-filter: var(--km-glass-blur);
-    -webkit-backdrop-filter: var(--km-glass-blur);
     box-shadow: var(--km-shadow-pill);
     transition:
-        background-color 200ms var(--km-ease),
-        border-color 200ms var(--km-ease),
-        box-shadow 200ms var(--km-ease),
-        transform 160ms var(--km-ease),
+        border-color 180ms var(--km-ease),
         color 180ms var(--km-ease);
 }
 
 .km-glass-btn {
-    background: var(--km-glass-pill-bg);
+    background-color: var(--km-glass-pill-bg);
     border: 1px solid var(--km-border);
-    backdrop-filter: var(--km-glass-blur);
-    -webkit-backdrop-filter: var(--km-glass-blur);
     box-shadow: var(--km-shadow-pill);
     color: var(--km-text-secondary);
     transition:
-        background-color 180ms var(--km-ease),
         border-color 180ms var(--km-ease),
         color 180ms var(--km-ease),
+        box-shadow 180ms var(--km-ease),
         transform 140ms var(--km-ease);
 }
 
 .km-glass-btn:hover {
-    background: var(--km-glass-pill-hover);
     border-color: var(--km-border-hover);
     color: var(--km-text-primary);
+    box-shadow:
+        var(--km-shadow-pill),
+        inset 0 0 0 999px rgba(255, 255, 255, 0.06);
+}
+
+html[data-theme="light"] .km-glass-btn:hover {
+    box-shadow:
+        var(--km-shadow-pill),
+        inset 0 0 0 999px rgba(255, 255, 255, 0.22);
 }
 
 .km-glass-btn:active {
     transform: scale(0.95);
+}
+
+/* Proyección estática continua del wallpaper pre-desenfocado en todos los estilos
+   (Cristal, Ahumado y Mate) — capa compositora estable sin parpadeo en WebKitGTK */
+.km-glass,
+.km-glass-pill,
+.km-glass-btn {
+    border-color: var(--km-glass-border-tint);
+}
+
+.km-glass::before,
+.km-glass-pill::before,
+.km-glass-btn::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: -1;
+    transform: translateZ(0);
+    backface-visibility: hidden;
+    contain: paint style;
+    background-repeat: no-repeat, no-repeat, no-repeat;
+    background-size:
+        100% 100%,
+        100% 100%,
+        calc(var(--km-bg-w, 100vw) / var(--km-card-scale, 1))
+        calc(var(--km-bg-h, 100vh) / var(--km-card-scale, 1));
+    background-position:
+        0 0,
+        0 0,
+        calc((var(--km-bg-ox, 0px) - var(--km-card-x, 0px)) / var(--km-card-scale, 1))
+        calc((var(--km-bg-oy, 0px) - var(--km-card-y, 0px)) / var(--km-card-scale, 1));
+    box-shadow: var(--km-specular);
+}
+
+.km-glass::before {
+    background-image:
+        var(--km-glass-sheen),
+        var(--km-glass-tint),
+        var(--km-wallpaper-blurred);
+}
+
+.km-glass-pill::before,
+.km-glass-btn::before {
+    background-image:
+        var(--km-glass-sheen),
+        var(--km-glass-pill-tint),
+        var(--km-wallpaper-blurred);
+}
+
+.km-glass-btn.km-active-pill::before {
+    background-image:
+        linear-gradient(var(--km-accent-soft), var(--km-accent-soft)),
+        var(--km-glass-pill-tint),
+        var(--km-wallpaper-blurred);
+}
+
+.km-glass-btn.km-active-pill {
+    border-color: var(--km-accent-border);
+}
+
+/* Pastilla de salida de «Fondo limpio» con alto contraste sobre arte claro u oscuro */
+.km-clean-exit-pill {
+    background: rgba(11, 16, 26, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    color: rgba(248, 251, 255, 0.96);
+    box-shadow:
+        0 12px 30px rgba(0, 0, 0, 0.45),
+        0 2px 8px rgba(0, 0, 0, 0.28),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    opacity: 0.86;
+    transition:
+        opacity 180ms var(--km-ease),
+        border-color 180ms var(--km-ease),
+        transform 120ms var(--km-ease);
+}
+
+.km-clean-exit-pill:hover {
+    opacity: 1;
+    border-color: rgba(255, 255, 255, 0.38);
+}
+
+html[data-theme="light"] .km-clean-exit-pill {
+    background: rgba(248, 251, 255, 0.92);
+    border: 1px solid rgba(15, 23, 42, 0.2);
+    color: #0e1420;
+    box-shadow:
+        0 12px 28px rgba(15, 23, 42, 0.2),
+        0 2px 8px rgba(15, 23, 42, 0.1),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* Sub-tarjetas, chips y pistas de controles armonizadas en Oscuro, Adaptativo y Claro */
+.km-subcard {
+    background: var(--km-subcard-bg);
+    border: 1px solid var(--km-border-soft);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+html[data-theme="light"] .km-subcard {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86);
+}
+
+html[data-border-glow="off"] .km-subcard {
+    box-shadow: none;
+}
+
+.km-chip {
+    background: var(--km-chip-bg);
+}
+
+.km-chip:hover {
+    background: var(--km-chip-hover);
+}
+
+.km-segment-track {
+    background: var(--km-segment-bg);
+    border: 1px solid var(--km-border-soft);
+}
+
+.km-segment-track button {
+    transition:
+        background-color 160ms var(--km-ease),
+        border-color 160ms var(--km-ease),
+        color 160ms var(--km-ease),
+        transform 110ms var(--km-ease);
+}
+
+.km-preset-card {
+    transition:
+        background-color 160ms var(--km-ease),
+        border-color 160ms var(--km-ease),
+        box-shadow 160ms var(--km-ease),
+        color 160ms var(--km-ease),
+        transform 160ms var(--km-ease);
+}
+
+.km-surface-card:hover {
+    transform: translateY(-1px);
+}
+
+.km-surface-card:not(:disabled):active {
+    transform: scale(0.98);
+}
+
+.km-surface-card-active {
+    box-shadow:
+        0 0 0 1px var(--km-accent-border),
+        0 8px 20px -10px color-mix(in srgb, var(--km-accent) 46%, transparent),
+        var(--km-specular-soft);
+}
+
+html[data-theme="light"] .km-surface-card-active {
+    box-shadow:
+        0 0 0 1px var(--km-accent-border),
+        0 6px 16px -8px color-mix(in srgb, var(--km-accent) 34%, transparent),
+        inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.km-wallpaper-thumb {
+    overflow: hidden;
+    transition:
+        border-color 160ms var(--km-ease),
+        box-shadow 160ms var(--km-ease),
+        opacity 160ms var(--km-ease);
+}
+
+.km-wallpaper-thumb img {
+    transition: transform 160ms var(--km-ease);
+}
+
+.km-wallpaper-thumb:hover img {
+    transform: scale(1.03);
+}
+
+.km-wallpaper-thumb-active {
+    border-color: var(--km-accent);
+    box-shadow:
+        0 0 0 2px var(--km-accent-soft),
+        0 6px 16px -6px color-mix(in srgb, var(--km-accent) 40%, transparent);
+}
+
+.km-segment-thumb {
+    background: var(--km-accent-soft);
+    border: 1px solid var(--km-accent-border);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.2),
+        0 2px 10px -4px rgba(0, 0, 0, 0.28);
+    transition:
+        transform 180ms var(--km-ease),
+        background-color 180ms var(--km-ease),
+        border-color 180ms var(--km-ease),
+        box-shadow 180ms var(--km-ease);
+}
+
+.km-segment-thumb.km-segment-thumb-muted {
+    background: rgba(255, 255, 255, 0.11);
+    border-color: rgba(255, 255, 255, 0.2);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        0 2px 8px -4px rgba(0, 0, 0, 0.26);
+}
+
+html[data-theme="light"] .km-segment-track {
+    background: rgba(15, 23, 42, 0.06);
+    border-color: rgba(15, 23, 42, 0.11);
+}
+
+html[data-theme="light"] .km-segment-thumb {
+    background: rgba(255, 255, 255, 0.96);
+    border-color: rgba(39, 115, 168, 0.34);
+    box-shadow:
+        0 2px 8px rgba(15, 23, 42, 0.1),
+        0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+html[data-theme="light"] .km-segment-thumb.km-segment-thumb-muted {
+    background: rgba(15, 23, 42, 0.08);
+    border-color: rgba(15, 23, 42, 0.18);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.65),
+        0 1px 4px rgba(15, 23, 42, 0.07);
+}
+
+html[data-theme="light"] .km-segment-option[aria-checked="false"] {
+    color: #243247;
+}
+
+html[data-theme="light"] .km-segment-option[aria-checked="false"]:hover {
+    color: #0c1524;
+}
+
+.km-switch-row {
+    background: var(--km-subcard-bg);
+    border: 1px solid var(--km-border-soft);
+    color: var(--km-text-primary);
+    box-shadow: var(--km-specular-soft);
+    transition:
+        background-color 160ms var(--km-ease),
+        border-color 160ms var(--km-ease),
+        transform 110ms var(--km-ease);
+}
+
+.km-switch-row:hover:not(:disabled) {
+    background: var(--km-subcard-hover);
+    border-color: var(--km-border-hover);
+}
+
+html[data-theme="light"] .km-switch-row {
+    background: rgba(15, 23, 42, 0.042);
+    border-color: rgba(15, 23, 42, 0.1);
+    color: #161f2f;
+}
+
+html[data-theme="light"] .km-switch-row:hover:not(:disabled) {
+    background: rgba(15, 23, 42, 0.075);
+    border-color: rgba(15, 23, 42, 0.2);
+}
+
+/* =========================================================
+   Responsive Card Widths, Safe Scrollable Stage & Compact Density
+   ========================================================= */
+.km-card-primary {
+    width: clamp(280px, 29vw, 372px);
+}
+
+.km-card-apps {
+    width: clamp(276px, 27vw, 340px);
+}
+
+.km-card-secondary {
+    width: clamp(272px, 26vw, 324px);
+}
+
+.km-widget-stage,
+.km-stage-col {
+    scrollbar-width: none;
+    scroll-padding-bottom: 36px;
+    overscroll-behavior: contain;
+}
+
+.km-apps-scroll {
+    overscroll-behavior: contain;
+}
+
+/* Botón discreto de cierre en Apps abiertas: invisible en reposo, sin desplazamiento de layout */
+.km-app-close-btn {
+    opacity: 0;
+    transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.km-app-row:hover .km-app-close-btn,
+.km-app-row:focus-within .km-app-close-btn,
+.km-app-close-btn:focus-visible {
+    opacity: 1;
+}
+
+.km-widget-stage::-webkit-scrollbar,
+.km-stage-col::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+
+/* Degradado suave en bordes de scroll con franja superior 100% limpia (0 líneas recortadas) */
+.km-widget-stage[data-fade-top="true"][data-fade-bottom="false"],
+.km-stage-col[data-fade-top="true"][data-fade-bottom="false"] {
+    -webkit-mask-image: linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 8px,
+        #000 32px,
+        #000 100%
+    );
+    mask-image: linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 8px,
+        #000 32px,
+        #000 100%
+    );
+}
+
+.km-widget-stage[data-fade-top="false"][data-fade-bottom="true"],
+.km-stage-col[data-fade-top="false"][data-fade-bottom="true"] {
+    -webkit-mask-image: linear-gradient(
+        to bottom,
+        #000 0%,
+        #000 calc(100% - 32px),
+        transparent calc(100% - 4px),
+        transparent 100%
+    );
+    mask-image: linear-gradient(
+        to bottom,
+        #000 0%,
+        #000 calc(100% - 32px),
+        transparent calc(100% - 4px),
+        transparent 100%
+    );
+}
+
+.km-widget-stage[data-fade-top="true"][data-fade-bottom="true"],
+.km-stage-col[data-fade-top="true"][data-fade-bottom="true"] {
+    -webkit-mask-image: linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 8px,
+        #000 32px,
+        #000 calc(100% - 32px),
+        transparent calc(100% - 4px),
+        transparent 100%
+    );
+    mask-image: linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 8px,
+        #000 32px,
+        #000 calc(100% - 32px),
+        transparent calc(100% - 4px),
+        transparent 100%
+    );
+}
+
+.km-apps-scroll[data-fade-bottom="true"] {
+    -webkit-mask-image: linear-gradient(
+        to bottom,
+        #000 0%,
+        #000 calc(100% - 22px),
+        transparent 100%
+    );
+    mask-image: linear-gradient(
+        to bottom,
+        #000 0%,
+        #000 calc(100% - 22px),
+        transparent 100%
+    );
+}
+
+.km-card-toggle:focus {
+    outline: none;
+}
+
+.km-card-toggle:focus-visible {
+    outline: 1.5px solid var(--km-accent-border);
+    outline-offset: 3px;
+    border-radius: 12px;
+}
+
+.km-portada-shell[data-compact="true"] {
+    padding-left: 18px;
+    padding-right: 18px;
+    padding-bottom: 12px;
+}
+
+.km-portada-shell[data-compact="true"] .km-card-primary {
+    padding: 12px 15px;
+    gap: 8px;
+    border-radius: 18px;
+}
+
+.km-portada-shell[data-compact="true"] .km-card-apps,
+.km-portada-shell[data-compact="true"] .km-card-secondary {
+    padding: 11px 14px;
+    gap: 8px;
+    border-radius: 18px;
+}
+
+.km-portada-shell[data-compact="true"] .km-music-art {
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
+}
+
+.km-portada-shell[data-compact="true"] .km-dock-bar {
+    gap: 6px;
+    padding: 6px 10px;
+}
+
+.km-portada-shell[data-compact="true"] .km-dock-mode {
+    height: 34px;
+    padding-left: 12px;
+    padding-right: 12px;
+    font-size: 13.5px;
+}
+
+.km-portada-shell[data-compact="true"] .km-dock-control {
+    height: 34px;
+    padding-left: 11px;
+    padding-right: 11px;
+    font-size: 13.5px;
+    gap: 7px;
+}
+
+.km-portada-shell[data-compact="true"] .km-dock-icon {
+    height: 34px;
+    width: 34px;
+}
+
+.km-portada-shell[data-narrow="true"] .km-dock-bar {
+    gap: 4px;
+    padding: 5px 8px;
+}
+
+.km-portada-shell[data-narrow="true"] .km-dock-mode {
+    height: 32px;
+    padding-left: 10px;
+    padding-right: 10px;
+    font-size: 13px;
+}
+
+.km-portada-shell[data-narrow="true"] .km-dock-control {
+    height: 32px;
+    padding-left: 9px;
+    padding-right: 9px;
+    font-size: 13px;
+    gap: 6px;
+}
+
+.km-portada-shell[data-narrow="true"] .km-dock-icon {
+    height: 32px;
+    width: 32px;
+}
+
+/* Desplegable de un solo paso de layout (cero repintados 60 FPS en WebKitGTK) */
+@keyframes kmRevealIn {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.km-reveal-in {
+    animation: kmRevealIn 160ms var(--km-ease) 1 both;
+}
+
+/* Modo «Fondo limpio» (solo transiciones cortas de opacidad/transform, 0% CPU en reposo) */
+.km-chrome-fade {
+    transition:
+        opacity 200ms var(--km-ease),
+        transform 200ms var(--km-ease);
+}
+
+.km-chrome-hidden-top {
+    opacity: 0 !important;
+    transform: translateY(-6px);
+    pointer-events: none !important;
+}
+
+.km-chrome-hidden-bottom {
+    opacity: 0 !important;
+    transform: translateY(8px);
+    pointer-events: none !important;
+}
+
+.km-chrome-hidden-card {
+    opacity: 0 !important;
+    transform: scale(0.985);
+    pointer-events: none !important;
+}
+
+/* Floating Popover Menu (Audio drop-up/down, sin blur vivo) */
+.km-floating-menu {
+    background: var(--km-floating-menu-bg);
+    border: 1px solid var(--km-glass-border-tint);
+    box-shadow:
+        0 18px 42px rgba(0, 0, 0, 0.44),
+        0 4px 12px rgba(0, 0, 0, 0.24),
+        var(--km-specular-soft);
+}
+
+html[data-theme="light"] .km-floating-menu {
+    box-shadow:
+        0 14px 32px rgba(15, 23, 42, 0.16),
+        0 3px 10px rgba(15, 23, 42, 0.08),
+        var(--km-specular-soft);
+}
+
+/* Live Interactive Mini-Preview Card inside Settings → Apariencia */
+.km-preview-card {
+    position: relative;
+    isolation: isolate;
+    border: 1px solid var(--km-glass-border-tint);
+    box-shadow: var(--km-shadow-card);
+    text-shadow: var(--km-card-text-shadow);
+    overflow: hidden;
+}
+
+.km-preview-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: -1;
+    background-image:
+        var(--km-glass-sheen),
+        var(--km-glass-tint),
+        var(--km-wallpaper-blurred);
+    background-size: 100% 100%, 100% 100%, cover;
+    background-position: 0 0, 0 0, 50% var(--km-wallpaper-pos-y, 28%);
+    background-repeat: no-repeat;
+    box-shadow: var(--km-specular);
+}
+
+/* Reloj libre estilo pantalla de bloqueo (sin caja en vista normal) */
+.km-clock-floating {
+    text-shadow:
+        0 4px 28px rgba(0, 0, 0, 0.56),
+        0 1px 6px rgba(0, 0, 0, 0.42);
+    transition:
+        background-color 200ms var(--km-ease),
+        border-color 200ms var(--km-ease);
+}
+
+.km-clock-edit-frame {
+    background: rgba(14, 19, 29, 0.34);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: var(--km-specular-soft);
 }
 
 .km-glass-card {
@@ -344,12 +972,21 @@ html[data-theme="light"] .km-glass {
     border: 1px solid var(--km-border);
     background: var(--km-glass-card-bg);
     box-shadow:
-        0 10px 26px rgba(0, 0, 0, 0.16),
+        0 8px 22px rgba(0, 0, 0, 0.16),
         0 2px 6px rgba(0, 0, 0, 0.1),
         var(--km-specular-soft);
     transition:
-        border-color 200ms var(--km-ease),
-        background-color 200ms var(--km-ease);
+        border-color 180ms var(--km-ease),
+        background-color 180ms var(--km-ease);
+}
+
+html[data-theme="light"] .km-glass-card {
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.92) 0%, rgba(246, 249, 254, 0.86) 100%);
+    border-color: rgba(15, 23, 42, 0.12);
+    box-shadow:
+        0 6px 18px rgba(15, 23, 42, 0.065),
+        0 1px 4px rgba(15, 23, 42, 0.04),
+        inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 .km-widget-editable {
@@ -366,7 +1003,7 @@ html[data-theme="light"] .km-glass {
 .km-widget-dragging {
     cursor: grabbing !important;
     outline: 1.5px solid var(--km-accent);
-    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.52);
+    box-shadow: 0 22px 48px rgba(0, 0, 0, 0.5);
     z-index: 25;
 }
 
@@ -408,16 +1045,25 @@ html[data-theme="light"] .km-glass {
 }
 
 /* =========================================================
-   Unified Clementine Left-Sidebar Settings Modal
+   Unified Left-Sidebar Settings Modal
+   (El fondo tras Ajustes permanece SIEMPRE suavemente desenfocado)
    ========================================================= */
 .km-modal-backdrop {
     position: fixed;
     inset: 0;
     z-index: 40;
-    background: var(--km-overlay-scrim);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-    animation: kmFadeIn 220ms var(--km-ease) both;
+    background-color: var(--km-overlay-scrim);
+    background-image:
+        linear-gradient(var(--km-overlay-scrim), var(--km-overlay-scrim)),
+        var(--km-wallpaper-blurred);
+    background-size: cover;
+    background-position: 50% var(--km-wallpaper-pos-y, 28%);
+    animation: kmFadeIn 180ms var(--km-ease) 1 both;
+}
+
+.km-modal-backdrop-out {
+    pointer-events: none;
+    animation: kmFadeOut 160ms var(--km-ease) 1 both;
 }
 
 .km-settings-modal {
@@ -426,32 +1072,221 @@ html[data-theme="light"] .km-glass {
     left: 50%;
     transform: translate(-50%, -50%);
     z-index: 45;
-    width: min(860px, calc(100vw - 36px));
-    height: min(78vh, 660px);
-    max-height: calc(100vh - 36px);
-    border-radius: 28px;
-    border: 1px solid var(--km-border);
+    width: min(1160px, 92vw);
+    height: min(780px, 88vh);
+    max-height: 90vh;
+    border-radius: 26px;
+    border: 1px solid var(--km-glass-border-tint);
     background: var(--km-glass-modal-bg);
-    backdrop-filter: var(--km-glass-blur-modal);
-    -webkit-backdrop-filter: var(--km-glass-blur-modal);
     box-shadow: var(--km-shadow-modal);
     display: flex;
     flex-direction: row;
     overflow: hidden;
-    animation: kmModalPop 260ms var(--km-ease) both;
+    isolation: isolate;
+    animation: kmModalPop 180ms var(--km-ease) 1 both;
+}
+
+/* Halo radial estático tintado con el acento activo del wallpaper (0% CPU en reposo) */
+.km-settings-modal::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: 0;
+    background:
+        radial-gradient(62% 46% at 92% 0%, color-mix(in srgb, var(--km-accent) 18%, transparent) 0%, transparent 66%),
+        radial-gradient(44% 30% at 52% -8%, color-mix(in srgb, var(--km-accent) 10%, transparent) 0%, transparent 64%);
+}
+
+html[data-theme="light"] .km-settings-modal::before {
+    background:
+        radial-gradient(62% 46% at 92% 0%, color-mix(in srgb, var(--km-accent) 12%, transparent) 0%, transparent 68%),
+        radial-gradient(44% 30% at 52% -8%, color-mix(in srgb, var(--km-accent) 6%, transparent) 0%, transparent 64%);
+}
+
+.km-settings-modal > * {
+    position: relative;
+    z-index: 1;
+}
+
+.km-settings-modal-out {
+    pointer-events: none;
+    animation: kmModalOut 160ms var(--km-ease) 1 both;
+}
+
+.km-feedback-modal {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 55;
+    width: min(560px, 92vw);
+    max-height: 86vh;
+    border-radius: 24px;
+    border: 1px solid var(--km-glass-border-tint);
+    background: var(--km-glass-modal-bg);
+    box-shadow: var(--km-shadow-modal);
+    animation: kmModalPop 180ms var(--km-ease) 1 both;
 }
 
 .km-settings-sidebar {
-    width: 212px;
+    width: 232px;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 18px 12px 16px;
+    padding: 20px 14px 16px;
     border-right: 1px solid var(--km-border-soft);
     background: var(--km-glass-sidebar-bg);
     overflow-y: auto;
     scrollbar-width: none;
+}
+
+.km-curve-surface {
+    background: linear-gradient(180deg, rgba(6, 10, 18, 0.42) 0%, rgba(10, 15, 25, 0.62) 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="light"] .km-curve-surface {
+    background: linear-gradient(180deg, rgba(240, 245, 252, 0.9) 0%, rgba(255, 255, 255, 0.96) 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+/* Transición corta y suave del punto operativo vivo en la curva (0% CPU en reposo) */
+.km-curve-live-guide,
+.km-curve-live-dot,
+.km-curve-live-pill {
+    transition:
+        transform 220ms var(--km-ease),
+        opacity 160ms var(--km-ease);
+}
+
+/* Cabecera hero y barras de gradiente reactivas en Mi equipo */
+.km-device-hero {
+    position: relative;
+    overflow: hidden;
+    background:
+        radial-gradient(72% 130% at 100% 0%, color-mix(in srgb, var(--km-accent) 18%, transparent) 0%, transparent 66%),
+        radial-gradient(50% 100% at 0% 100%, color-mix(in srgb, var(--km-accent) 9%, transparent) 0%, transparent 60%),
+        var(--km-glass-card-bg);
+}
+
+html[data-theme="light"] .km-device-hero {
+    background:
+        radial-gradient(72% 130% at 100% 0%, color-mix(in srgb, var(--km-accent) 13%, transparent) 0%, transparent 68%),
+        radial-gradient(50% 100% at 0% 100%, color-mix(in srgb, var(--km-accent) 6%, transparent) 0%, transparent 60%),
+        linear-gradient(160deg, rgba(255, 255, 255, 0.94) 0%, rgba(246, 249, 254, 0.88) 100%);
+}
+
+.km-device-hero-icon {
+    background: linear-gradient(
+        155deg,
+        color-mix(in srgb, var(--km-accent) 26%, transparent) 0%,
+        color-mix(in srgb, var(--km-accent) 10%, transparent) 100%
+    );
+    border: 1px solid var(--km-accent-border);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        0 6px 16px -8px color-mix(in srgb, var(--km-accent) 45%, transparent);
+}
+
+html[data-theme="light"] .km-device-hero-icon {
+    background: linear-gradient(
+        155deg,
+        color-mix(in srgb, var(--km-accent) 18%, rgba(255, 255, 255, 0.92)) 0%,
+        color-mix(in srgb, var(--km-accent) 8%, rgba(255, 255, 255, 0.88)) 100%
+    );
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.92),
+        0 4px 12px -6px color-mix(in srgb, var(--km-accent) 30%, transparent);
+}
+
+.km-device-icon-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    color: var(--km-accent-text);
+    background: color-mix(in srgb, var(--km-accent) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--km-accent) 26%, var(--km-border-soft));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+html[data-theme="light"] .km-device-icon-badge {
+    color: var(--km-accent-text);
+    background: color-mix(in srgb, var(--km-accent) 11%, rgba(255, 255, 255, 0.85));
+    border: 1px solid color-mix(in srgb, var(--km-accent) 24%, rgba(15, 23, 42, 0.08));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.km-level-bar-track {
+    height: 6px;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--km-track);
+}
+
+.km-level-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 220ms var(--km-ease);
+}
+
+.km-level-bar-fill[data-tone="cool"] {
+    background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--km-accent) 76%, var(--km-healthy-teal)) 0%,
+        var(--km-accent) 55%,
+        var(--km-accent-hover) 100%
+    );
+}
+
+.km-level-bar-fill[data-tone="warm"] {
+    background: linear-gradient(
+        90deg,
+        var(--km-accent) 0%,
+        color-mix(in srgb, var(--km-thermal-warm) 86%, var(--km-accent)) 52%,
+        var(--km-thermal-warm) 100%
+    );
+}
+
+.km-level-bar-fill[data-tone="hot"] {
+    background: linear-gradient(
+        90deg,
+        var(--km-thermal-warm) 0%,
+        color-mix(in srgb, var(--km-thermal-hot) 74%, var(--km-thermal-warm)) 54%,
+        var(--km-thermal-hot) 100%
+    );
+}
+
+.km-level-bar-fill[data-tone="battery-healthy"] {
+    background: linear-gradient(
+        90deg,
+        var(--km-healthy-teal) 0%,
+        color-mix(in srgb, var(--km-healthy-teal) 45%, var(--km-accent)) 55%,
+        var(--km-accent) 100%
+    );
+}
+
+.km-level-bar-fill[data-tone="battery-warm"] {
+    background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--km-thermal-warm) 80%, var(--km-thermal-hot)) 0%,
+        var(--km-thermal-warm) 100%
+    );
+}
+
+.km-level-bar-fill[data-tone="battery-hot"] {
+    background: linear-gradient(
+        90deg,
+        var(--km-thermal-hot) 0%,
+        var(--km-danger) 100%
+    );
 }
 
 .km-settings-sidebar::-webkit-scrollbar {
@@ -459,54 +1294,82 @@ html[data-theme="light"] .km-glass {
 }
 
 .km-settings-nav-item {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 11px;
     width: 100%;
     text-align: left;
     border: 1px solid transparent;
     background: transparent;
     color: var(--km-text-secondary);
-    font-size: 0.86rem;
+    font-size: 0.94rem;
     font-weight: 500;
     letter-spacing: -0.005em;
-    padding: 9px 12px;
-    border-radius: 12px;
+    padding: 10px 13px;
+    border-radius: 13px;
     white-space: nowrap;
     cursor: pointer;
     transition:
-        background-color 180ms var(--km-ease),
-        color 180ms var(--km-ease),
-        border-color 180ms var(--km-ease),
-        box-shadow 180ms var(--km-ease);
+        background-color 160ms var(--km-ease),
+        color 160ms var(--km-ease),
+        border-color 160ms var(--km-ease),
+        box-shadow 160ms var(--km-ease);
 }
 
 .km-settings-nav-item:hover {
     color: var(--km-text-primary);
-    background: rgba(255, 255, 255, 0.065);
+    background: rgba(255, 255, 255, 0.07);
+}
+
+html[data-theme="light"] .km-settings-sidebar {
+    border-right-color: rgba(15, 23, 42, 0.11);
+}
+
+html[data-theme="light"] .km-settings-sidebar-brand {
+    color: #475569;
+}
+
+html[data-theme="light"] .km-settings-nav-item {
+    color: #334155;
+    background: transparent;
 }
 
 html[data-theme="light"] .km-settings-nav-item:hover {
-    background: rgba(15, 23, 42, 0.055);
+    color: #0f172a;
+    background: rgba(15, 23, 42, 0.065);
 }
 
 .km-settings-nav-item.active {
     color: var(--km-text-heading);
-    background: rgba(255, 255, 255, 0.14);
-    border-color: rgba(255, 255, 255, 0.18);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2), var(--km-specular-soft);
+    font-weight: 600;
+    background: color-mix(in srgb, var(--km-accent) 14%, rgba(255, 255, 255, 0.07));
+    border-color: color-mix(in srgb, var(--km-accent) 36%, rgba(255, 255, 255, 0.14));
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18), var(--km-specular-soft);
+}
+
+.km-settings-nav-item.active::before {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 9px;
+    bottom: 9px;
+    width: 3px;
+    border-radius: 999px;
+    background: var(--km-accent);
 }
 
 html[data-theme="light"] .km-settings-nav-item.active {
-    background: rgba(255, 255, 255, 0.85);
-    border-color: rgba(15, 23, 42, 0.12);
-    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08), var(--km-specular-soft);
+    color: #0e1726;
+    background: rgba(255, 255, 255, 0.96);
+    border-color: rgba(39, 115, 168, 0.34);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 
 @media (max-width: 720px) {
     .km-settings-modal {
         flex-direction: column;
-        height: min(86vh, 680px);
+        height: min(88vh, 720px);
     }
 
     .km-settings-sidebar {
@@ -526,12 +1389,12 @@ html[data-theme="light"] .km-settings-nav-item.active {
     .km-settings-nav-item {
         width: auto;
         flex-shrink: 0;
-        padding: 7px 12px;
+        padding: 8px 13px;
     }
 }
 
 /* =========================================================
-   Mini-Píldora Liquid-Glass Floating Capsule
+   Mini-Píldora Floating Capsule (sin backdrop-filter vivo)
    ========================================================= */
 html.km-pill-mode,
 html.km-pill-mode body,
@@ -542,46 +1405,72 @@ html.km-pill-mode #root {
 
 .km-pill-capsule {
     background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.015) 100%),
-        rgba(14, 18, 27, 0.78);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    backdrop-filter: blur(26px) saturate(165%);
-    -webkit-backdrop-filter: blur(26px) saturate(165%);
+        linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 44%, transparent 100%),
+        var(--km-pill-surface);
+    border: 1px solid var(--km-glass-border-tint);
     box-shadow:
-        0 8px 24px rgba(0, 0, 0, 0.42),
-        0 2px 6px rgba(0, 0, 0, 0.24),
-        inset 0 1px 0 rgba(255, 255, 255, 0.22);
+        0 10px 24px rgba(0, 0, 0, 0.46),
+        0 2px 6px rgba(0, 0, 0, 0.28),
+        inset 0 1px 0 rgba(255, 255, 255, 0.28),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
     color: var(--km-text-primary);
 }
 
 html[data-theme="light"] .km-pill-capsule {
     background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(242, 245, 251, 0.84) 100%);
-    border: 1px solid rgba(15, 23, 42, 0.14);
+        linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.15) 48%, transparent 100%),
+        var(--km-pill-surface);
+    border: 1px solid rgba(15, 23, 42, 0.16);
     box-shadow:
-        0 8px 24px rgba(15, 23, 42, 0.18),
-        0 2px 6px rgba(15, 23, 42, 0.08),
-        inset 0 1px 0 rgba(255, 255, 255, 0.92);
+        0 8px 20px rgba(15, 23, 42, 0.18),
+        0 2px 5px rgba(15, 23, 42, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
     color: var(--km-text-primary);
 }
 
+.km-pill-btn {
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.km-pill-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.2);
+}
+
+html[data-theme="light"] .km-pill-btn {
+    background: rgba(15, 23, 42, 0.065);
+    border-color: rgba(15, 23, 42, 0.1);
+}
+
+html[data-theme="light"] .km-pill-btn:hover:not(:disabled) {
+    background: rgba(15, 23, 42, 0.11);
+    border-color: rgba(15, 23, 42, 0.18);
+}
+
+.km-pill-icon-btn {
+    background: transparent;
+}
+
+.km-pill-icon-btn:hover {
+    background: var(--km-chip-hover);
+}
+
 .km-pill-drawer {
-    background: rgba(14, 18, 27, 0.88);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    backdrop-filter: blur(28px) saturate(165%);
-    -webkit-backdrop-filter: blur(28px) saturate(165%);
+    background: var(--km-pill-drawer-surface);
+    border: 1px solid var(--km-glass-border-tint);
     box-shadow:
-        0 14px 36px rgba(0, 0, 0, 0.46),
-        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+        0 14px 32px rgba(0, 0, 0, 0.48),
+        var(--km-specular-soft);
     color: var(--km-text-primary);
 }
 
 html[data-theme="light"] .km-pill-drawer {
-    background: rgba(248, 250, 254, 0.92);
-    border: 1px solid rgba(15, 23, 42, 0.14);
+    background: var(--km-pill-drawer-surface);
+    border: 1px solid var(--km-glass-border-tint);
     box-shadow:
-        0 14px 32px rgba(15, 23, 42, 0.18),
-        inset 0 1px 0 rgba(255, 255, 255, 0.9);
+        0 14px 28px rgba(15, 23, 42, 0.18),
+        var(--km-specular-soft);
 }
 
 /* =========================================================
@@ -591,9 +1480,9 @@ html[data-theme="light"] .km-pill-drawer {
     border: 1px solid var(--km-border);
     box-shadow: var(--km-specular-soft);
     transition:
-        background-color 200ms var(--km-ease),
-        border-color 200ms var(--km-ease),
-        color 180ms var(--km-ease);
+        background-color 180ms var(--km-ease),
+        border-color 180ms var(--km-ease),
+        color 160ms var(--km-ease);
 }
 
 .matte-surface-interactive:hover {
@@ -603,11 +1492,11 @@ html[data-theme="light"] .km-pill-drawer {
 .matte-press,
 .matte-press-sm {
     transition:
-        transform 120ms var(--km-ease),
-        opacity 160ms ease,
-        background-color 200ms ease,
-        border-color 180ms ease,
-        color 160ms ease;
+        transform 100ms var(--km-ease),
+        opacity 150ms ease,
+        background-color 160ms ease,
+        border-color 160ms ease,
+        color 150ms ease;
 }
 
 .matte-press:not(:disabled):active {
@@ -615,7 +1504,7 @@ html[data-theme="light"] .km-pill-drawer {
 }
 
 .matte-press-sm:not(:disabled):active {
-    transform: scale(0.95);
+    transform: scale(0.97);
 }
 
 .matte-input {
@@ -623,9 +1512,9 @@ html[data-theme="light"] .km-pill-drawer {
     color: var(--km-text-primary);
     border: 1px solid var(--km-border);
     transition:
-        background-color 220ms ease,
-        border-color 220ms ease,
-        color 220ms ease;
+        background-color 180ms ease,
+        border-color 180ms ease,
+        color 180ms ease;
 }
 
 .matte-input::placeholder {
@@ -640,40 +1529,31 @@ html[data-theme="light"] .km-pill-drawer {
     border-color: var(--km-accent-border);
 }
 
-.matte-slider {
+.km-slider-thumb {
+    background: var(--km-slider-thumb-bg);
+    border: 1.5px solid var(--km-slider-thumb-border);
+    transition:
+        transform 140ms var(--km-ease),
+        box-shadow 140ms var(--km-ease);
+}
+
+.km-slider-native {
     -webkit-appearance: none;
     appearance: none;
     background: transparent;
-    cursor: pointer;
 }
 
-.matte-slider:disabled {
-    cursor: not-allowed;
-}
-
-.matte-slider::-webkit-slider-thumb {
+.km-slider-native::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 15px;
-    height: 15px;
-    border-radius: 999px;
-    background: var(--km-text-heading);
-    border: 1.5px solid rgba(0, 0, 0, 0.18);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-    transition: transform 150ms var(--km-ease);
+    width: 16px;
+    height: 16px;
 }
 
-.matte-slider:not(:disabled)::-webkit-slider-thumb:hover {
-    transform: scale(1.12);
-}
-
-.matte-slider::-moz-range-thumb {
-    width: 15px;
-    height: 15px;
-    border-radius: 999px;
-    background: var(--km-text-heading);
-    border: 1.5px solid rgba(0, 0, 0, 0.18);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+.km-slider-native::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border: 0;
 }
 
 .matte-scroll {
@@ -700,7 +1580,7 @@ html[data-theme="light"] .km-pill-drawer {
 }
 
 /* =========================================================
-   Animations & Reduced Motion
+   Short Interaction Transitions Only (Zero Idle Animations)
    ========================================================= */
 @keyframes kmFadeIn {
     from {
@@ -711,10 +1591,19 @@ html[data-theme="light"] .km-pill-drawer {
     }
 }
 
+@keyframes kmFadeOut {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+    }
+}
+
 @keyframes kmModalPop {
     from {
         opacity: 0;
-        transform: translate(-50%, -48%) scale(0.97);
+        transform: translate(-50%, -50%) scale(0.97);
     }
     to {
         opacity: 1;
@@ -722,74 +1611,121 @@ html[data-theme="light"] .km-pill-drawer {
     }
 }
 
-@keyframes kmWallpaperCrossfade {
+@keyframes kmModalOut {
+    from {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+    }
+    to {
+        opacity: 0;
+        transform: translate(-50%, -50%) scale(0.97);
+    }
+}
+
+@keyframes kmTabEnter {
     from {
         opacity: 0;
-        transform: scale(1.018);
+        transform: translateY(4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes kmViewEnter {
+    from {
+        opacity: 0;
+        transform: scale(0.985);
     }
     to {
         opacity: 1;
         transform: scale(1);
+    }
+}
+
+@keyframes kmPopoverIn {
+    from {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes kmDropupIn {
+    from {
+        opacity: 0;
+        transform: translateY(4px) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes kmWallpaperCrossfade {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
     }
 }
 
 .km-wallpaper-enter {
-    animation: kmWallpaperCrossfade 420ms var(--km-ease) both;
+    animation: kmWallpaperCrossfade 220ms var(--km-ease) 1 both;
 }
 
-@keyframes kmFanSpin {
-    from {
-        transform: rotate(0deg);
-    }
-    to {
-        transform: rotate(360deg);
-    }
+.km-tab-enter {
+    animation: kmTabEnter 150ms var(--km-ease) 1 both;
 }
 
-.fan-spin {
-    animation-name: kmFanSpin;
-    animation-timing-function: linear;
-    animation-iteration-count: infinite;
-    transform-origin: center;
+.km-view-enter {
+    animation: kmViewEnter 160ms var(--km-ease) 1 both;
 }
 
-@keyframes kmRecPulse {
-    0%,
-    100% {
-        opacity: 1;
-        transform: scale(1);
-    }
-    50% {
-        opacity: 0.45;
-        transform: scale(0.86);
-    }
-}
-
-.km-rec-pulse {
-    animation: kmRecPulse 1.4s ease-in-out infinite;
-}
-
-@keyframes kmSpin {
-    from {
-        transform: rotate(0deg);
-    }
-    to {
-        transform: rotate(360deg);
-    }
-}
-
-.km-spin {
-    animation: kmSpin 0.9s linear infinite;
+.km-rec-indicator {
+    box-shadow: 0 0 0 2px rgba(242, 108, 120, 0.28);
 }
 
 .animate-overlay-in {
-    animation: kmFadeIn 180ms var(--km-ease) both;
+    transform-origin: top center;
+    animation: kmPopoverIn 180ms var(--km-ease) 1 both;
 }
 
+.animate-dropup-in {
+    transform-origin: bottom center;
+    animation: kmDropupIn 180ms var(--km-ease) 1 both;
+}
+
+/* Congela transiciones durante redimensionado de ventana sin disparar parpadeos de capas en WebKitGTK */
+html.km-is-resizing *,
+html.km-is-resizing *::before,
+html.km-is-resizing *::after {
+    transition: none !important;
+}
+
+/* Pausa completa de transiciones/animaciones cuando la ventana está oculta en bandeja */
+html.km-window-hidden *,
+html.km-window-hidden *::before,
+html.km-window-hidden *::after,
 .reduce-motion *,
 .reduce-motion *::before,
 .reduce-motion *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 }

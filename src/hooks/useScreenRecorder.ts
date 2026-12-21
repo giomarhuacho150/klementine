@@ -5,7 +5,9 @@ import type {
   RecorderFinishedEvent,
   RecorderStatus,
   RecordingMode,
+  ReplayDurationSecs,
 } from "../types/system";
+import { useI18n } from "../i18n";
 
 function isInTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -21,6 +23,9 @@ const DEFAULT_STATUS: RecorderStatus = {
   gsrBackend: null,
   hasFfmpeg: false,
   hasSpectacle: false,
+  replayActive: false,
+  replaySaving: false,
+  replayDurationSecs: 30,
 };
 
 export function formatRecordingDuration(totalSecs: number): string {
@@ -38,7 +43,9 @@ export function formatRecordingDuration(totalSecs: number): string {
 
 export function useScreenRecorder(
   onErrorNotice: (message: string | null) => void,
+  windowHidden = false,
 ) {
+  const { t } = useI18n();
   const [status, setStatus] = useState<RecorderStatus>(DEFAULT_STATUS);
   const [liveElapsedSecs, setLiveElapsedSecs] = useState(0);
   const [lastFinished, setLastFinished] =
@@ -115,23 +122,27 @@ export function useScreenRecorder(
     };
   }, [refreshStatus]);
 
-  // Cronómetro en vivo mientras está grabando (se detiene al pausar)
+  // Cronómetro en vivo mientras está grabando (se pausa en UI si la ventana está oculta y resincroniza al volver)
   useEffect(() => {
-    if (status.phase !== "recording") return;
+    if (status.phase !== "recording" || windowHidden) return;
     const interval = window.setInterval(() => {
       setLiveElapsedSecs((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [status.phase]);
+  }, [status.phase, windowHidden]);
+
+  useEffect(() => {
+    if (!windowHidden && status.phase === "recording") {
+      void refreshStatus();
+    }
+  }, [refreshStatus, status.phase, windowHidden]);
 
   const startRecording = useCallback(
     async (mode: RecordingMode) => {
       setLastFinished(null);
       setMissingComponentMsg(null);
       if (!isInTauri()) {
-        onErrorNotice(
-          "La grabación de pantalla solo está disponible en la app de escritorio.",
-        );
+        onErrorNotice(t("rec.errDesktopOnly"));
         return;
       }
       try {
@@ -146,7 +157,7 @@ export function useScreenRecorder(
             ? err
             : err instanceof Error
               ? err.message
-              : "No se pudo iniciar la grabación.";
+              : t("rec.errStart");
         if (msg.startsWith("MISSING_COMPONENT:")) {
           setMissingComponentMsg(msg.replace("MISSING_COMPONENT:", "").trim());
         } else {
@@ -154,7 +165,7 @@ export function useScreenRecorder(
         }
       }
     },
-    [onErrorNotice],
+    [onErrorNotice, t],
   );
 
   const togglePause = useCallback(async () => {
@@ -164,10 +175,10 @@ export function useScreenRecorder(
       setStatus(next);
       setLiveElapsedSecs(next.elapsedSecs);
     } catch (err) {
-      const msg = typeof err === "string" ? err : "No se pudo pausar la grabación.";
+      const msg = typeof err === "string" ? err : t("rec.errPause");
       onErrorNotice(msg);
     }
-  }, [onErrorNotice]);
+  }, [onErrorNotice, t]);
 
   const stopRecording = useCallback(async () => {
     if (!isInTauri()) return;
@@ -175,33 +186,77 @@ export function useScreenRecorder(
       const next = await invoke<RecorderStatus>("stop_screen_recording");
       setStatus(next);
     } catch (err) {
-      const msg = typeof err === "string" ? err : "No se pudo detener la grabación.";
+      const msg = typeof err === "string" ? err : t("rec.errStop");
       onErrorNotice(msg);
     }
-  }, [onErrorNotice]);
+  }, [onErrorNotice, t]);
+
+  const configurePassiveReplay = useCallback(
+    async (enabled: boolean, durationSecs: ReplayDurationSecs) => {
+      setMissingComponentMsg(null);
+      if (!isInTauri()) {
+        setStatus((prev) => ({
+          ...prev,
+          replayActive: enabled,
+          replayDurationSecs: durationSecs,
+        }));
+        return true;
+      }
+      try {
+        const next = await invoke<RecorderStatus>("set_passive_replay_config", {
+          enabled,
+          durationSecs,
+        });
+        setStatus(next);
+        return true;
+      } catch (err) {
+        const msg =
+          typeof err === "string"
+            ? err
+            : err instanceof Error
+              ? err.message
+              : t("rec.errConfigReplay");
+        if (msg.startsWith("MISSING_COMPONENT:")) {
+          setMissingComponentMsg(msg.replace("MISSING_COMPONENT:", "").trim());
+        } else {
+          onErrorNotice(msg);
+        }
+        return false;
+      }
+    },
+    [onErrorNotice, t],
+  );
+
+  const saveReplayClip = useCallback(async () => {
+    if (!isInTauri()) return;
+    try {
+      const next = await invoke<RecorderStatus>("save_replay_clip");
+      setStatus(next);
+    } catch (err) {
+      const msg = typeof err === "string" ? err : t("rec.errSaveClip");
+      onErrorNotice(msg);
+    }
+  }, [onErrorNotice, t]);
 
   const launchSpectacle = useCallback(async () => {
     if (!isInTauri()) return;
     try {
       await invoke("launch_spectacle");
     } catch (err) {
-      const msg = typeof err === "string" ? err : "No se pudo abrir Spectacle.";
+      const msg = typeof err === "string" ? err : t("rec.errSpectacle");
       onErrorNotice(msg);
     }
-  }, [onErrorNotice]);
+  }, [onErrorNotice, t]);
 
   const openRecordingsFolder = useCallback(async () => {
     if (!isInTauri()) return;
     try {
       await invoke("open_recordings_folder");
     } catch (err) {
-      const msg =
-        typeof err === "string"
-          ? err
-          : "No se pudo abrir la carpeta de grabaciones.";
+      const msg = typeof err === "string" ? err : t("rec.errOpenFolder");
       onErrorNotice(msg);
     }
-  }, [onErrorNotice]);
+  }, [onErrorNotice, t]);
 
   const openRecordingFile = useCallback(
     async (path: string) => {
@@ -209,12 +264,11 @@ export function useScreenRecorder(
       try {
         await invoke("open_recording_file", { path });
       } catch (err) {
-        const msg =
-          typeof err === "string" ? err : "No se pudo abrir el vídeo guardado.";
+        const msg = typeof err === "string" ? err : t("rec.errOpenFile");
         onErrorNotice(msg);
       }
     },
-    [onErrorNotice],
+    [onErrorNotice, t],
   );
 
   const dismissFinished = useCallback(() => {
@@ -238,6 +292,8 @@ export function useScreenRecorder(
     startRecording,
     togglePause,
     stopRecording,
+    configurePassiveReplay,
+    saveReplayClip,
     launchSpectacle,
     openRecordingsFolder,
     openRecordingFile,

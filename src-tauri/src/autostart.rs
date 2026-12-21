@@ -270,23 +270,31 @@ pub fn sync_autostart_on_startup() {
 }
 
 #[tauri::command]
-pub fn get_autostart_status() -> Result<AutostartStatus, String> {
-    let path = autostart_file_path()?;
-    Ok(read_status_from_path(&path))
+pub async fn get_autostart_status() -> Result<AutostartStatus, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let path = autostart_file_path()?;
+        Ok(read_status_from_path(&path))
+    })
+    .await
+    .map_err(|e| format!("Error leyendo estado de inicio automático: {e}"))?
 }
 
 #[tauri::command]
-pub fn set_autostart(enabled: bool, start_minimized: bool) -> Result<AutostartStatus, String> {
-    let path = autostart_file_path()?;
-    let appimage_env = std::env::var("APPIMAGE").ok();
-    let current_exe = std::env::current_exe().ok();
-    let exec_path = if enabled {
-        resolve_executable_path(appimage_env.as_deref(), current_exe.as_deref())?
-    } else {
-        String::new()
-    };
+pub async fn set_autostart(enabled: bool, start_minimized: bool) -> Result<AutostartStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = autostart_file_path()?;
+        let appimage_env = std::env::var("APPIMAGE").ok();
+        let current_exe = std::env::current_exe().ok();
+        let exec_path = if enabled {
+            resolve_executable_path(appimage_env.as_deref(), current_exe.as_deref())?
+        } else {
+            String::new()
+        };
 
-    write_autostart_at_path(&path, &exec_path, enabled, start_minimized)
+        write_autostart_at_path(&path, &exec_path, enabled, start_minimized)
+    })
+    .await
+    .map_err(|e| format!("Error actualizando inicio automático: {e}"))?
 }
 
 #[cfg(test)]

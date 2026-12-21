@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CommandPalette } from "./components/CommandPalette";
 import { MiniPillView } from "./components/MiniPillView";
 import { PortadaView } from "./components/PortadaView";
 import { SettingsModal } from "./components/settings/SettingsModal";
@@ -9,6 +9,7 @@ import { SplashScreen } from "./components/SplashScreen";
 import { TopOverlay } from "./components/TopOverlay";
 import { useAdaptiveTheme } from "./hooks/useAdaptiveTheme";
 import { useAppSettings } from "./hooks/useAppSettings";
+import { useFanArbiter } from "./hooks/useFanArbiter";
 import { useScreenRecorder } from "./hooks/useScreenRecorder";
 import { useSystemMetrics } from "./hooks/useSystemMetrics";
 import { useSystemProfile } from "./hooks/useSystemProfile";
@@ -20,16 +21,29 @@ import {
   useUserPresets,
 } from "./hooks/useUserPresets";
 import { useWallpapers } from "./hooks/useWallpapers";
+import { I18nProvider, useI18n } from "./i18n";
 import type {
+  AppearanceMode,
+  AppSettings,
   AutostartStatus,
   CpuLimitMode,
+  FanCurveConfig,
+  FanModeId,
   HardwareState,
+  LanguagePreference,
   PowerModeId,
+  ReplayDurationSecs,
   SettingsSection,
   StartupState,
+  SurfaceStyle,
   UserPreset,
 } from "./types/system";
 import { formatInvokeError } from "./utils/errors";
+import {
+  setGlassSyncPaused,
+  syncAllGlassSurfacesNow,
+} from "./utils/glassSync";
+import { resetPortadaLayoutNow } from "./hooks/usePortadaWidgets";
 
 const THERMAL_ALERT_THRESHOLD_C = 90;
 const THERMAL_ALERT_CONSECUTIVE_READINGS = 3;
@@ -45,43 +59,124 @@ function isInTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  if (target.isContentEditable) return true;
-  return Boolean(target.closest("[contenteditable='true']"));
-}
-
-function formatPowerModeEs(mode: PowerModeId): string {
-  if (mode === "quiet") return "Silencio";
-  if (mode === "turbo") return "Turbo";
-  return "Equilibrado";
-}
-
-function formatCpuModeLabel(mode: CpuLimitMode, maxPerfPct: number): string {
-  if (mode === "eco") return "Silencio 50%";
-  if (mode === "gaming") return "Equilibrado 90%";
-  if (mode === "turbo") return "Turbo 100%";
-  return `Manual ${maxPerfPct}%`;
+interface AppShellProps {
+  settings: AppSettings;
+  setAppearanceMode: (mode: AppearanceMode) => void;
+  setSurfaceStyle: (style: SurfaceStyle) => void;
+  setGlassOpacity: (opacity: number) => void;
+  setAmbientTint: (tint: number) => void;
+  setBorderGlow: (enabled: boolean) => void;
+  setWallpaperPositionY: (posY: number) => void;
+  setMinimizeToTrayOnClose: (enabled: boolean) => void;
+  setAutoBatterySaver: (enabled: boolean) => void;
+  setReplayEnabled: (enabled: boolean) => void;
+  setReplayDurationSecs: (secs: ReplayDurationSecs) => void;
+  setLanguage: (language: LanguagePreference) => void;
 }
 
 export default function App() {
   const {
     settings,
     setAppearanceMode,
-    setAdaptiveColorIntensity,
-    setWindowTransparency,
+    setSurfaceStyle,
+    setGlassOpacity,
+    setAmbientTint,
+    setBorderGlow,
+    setWallpaperPositionY,
     setMinimizeToTrayOnClose,
+    setAutoBatterySaver,
+    setReplayEnabled,
+    setReplayDurationSecs,
+    setLanguage,
   } = useAppSettings();
+
+  const [systemLocale, setSystemLocale] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isInTauri()) return;
+    let cancelled = false;
+    void invoke<string>("get_system_locale")
+      .then((loc) => {
+        if (!cancelled && loc) setSystemLocale(loc);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isInTauri()) return;
+    void invoke("set_app_language", { lang: settings.language }).catch(() => {});
+  }, [settings.language]);
+
+  return (
+    <I18nProvider
+      preference={settings.language}
+      systemLocale={systemLocale}
+      onChangePreference={setLanguage}
+    >
+      <AppShell
+        settings={settings}
+        setAppearanceMode={setAppearanceMode}
+        setSurfaceStyle={setSurfaceStyle}
+        setGlassOpacity={setGlassOpacity}
+        setAmbientTint={setAmbientTint}
+        setBorderGlow={setBorderGlow}
+        setWallpaperPositionY={setWallpaperPositionY}
+        setMinimizeToTrayOnClose={setMinimizeToTrayOnClose}
+        setAutoBatterySaver={setAutoBatterySaver}
+        setReplayEnabled={setReplayEnabled}
+        setReplayDurationSecs={setReplayDurationSecs}
+        setLanguage={setLanguage}
+      />
+    </I18nProvider>
+  );
+}
+
+function AppShell({
+  settings,
+  setAppearanceMode,
+  setSurfaceStyle,
+  setGlassOpacity,
+  setAmbientTint,
+  setBorderGlow,
+  setWallpaperPositionY,
+  setMinimizeToTrayOnClose,
+  setAutoBatterySaver,
+  setReplayEnabled,
+  setReplayDurationSecs,
+  setLanguage,
+}: AppShellProps) {
+  const { lang, t } = useI18n();
+
+  const formatPowerMode = useCallback(
+    (mode: PowerModeId): string => {
+      if (mode === "quiet") return t("power.quiet");
+      if (mode === "turbo") return t("power.turbo");
+      return t("power.balanced");
+    },
+    [t],
+  );
+
+  const formatCpuModeLabel = useCallback(
+    (mode: CpuLimitMode, maxPerfPct: number): string => {
+      if (mode === "eco") return t("power.cpuModeEco");
+      if (mode === "gaming") return t("power.cpuModeGaming");
+      if (mode === "turbo") return t("power.cpuModeTurbo");
+      return t("power.cpuModeManual", { pct: maxPerfPct });
+    },
+    [t],
+  );
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] =
-    useState<SettingsSection>("Salud del PC");
-  const [paletteOpen, setPaletteOpen] = useState(false);
+    useState<SettingsSection>("Apariencia");
   const [editLayoutMode, setEditLayoutMode] = useState(false);
+  const [cleanCanvasMode, setCleanCanvasMode] = useState(false);
+  const [resizeSettleSeq, setResizeSettleSeq] = useState(0);
+  const [closeMenusSeq, setCloseMenusSeq] = useState(0);
   const [hardwareNotice, setHardwareNotice] = useState<string | null>(null);
-  const [autoRunDiagnosticSeq, setAutoRunDiagnosticSeq] = useState(0);
   const [busyPresetId, setBusyPresetId] = useState<string | null>(null);
 
   // Pantalla de bienvenida (omitida con --minimized, si está desactivada, o al restaurar instancia)
@@ -92,9 +187,12 @@ export default function App() {
     () => settings.showWelcomeOnStart,
   );
 
-  // Estado de ventana, bandeja y Modo Píldora
+  // Estado de ventana, visibilidad del documento, bandeja y Modo Píldora
   const [startupResolved, setStartupResolved] = useState(!isInTauri());
   const [windowHidden, setWindowHidden] = useState(false);
+  const [docHidden, setDocHidden] = useState(
+    () => typeof document !== "undefined" && document.hidden,
+  );
   const [autoPausedOnStart, setAutoPausedOnStart] = useState(false);
   const [manualPaused, setManualPaused] = useState(false);
   const [forceRunWhileHidden, setForceRunWhileHidden] = useState(false);
@@ -103,8 +201,10 @@ export default function App() {
     useState<AutostartStatus>(DEFAULT_AUTOSTART);
   const [autostartBusy, setAutostartBusy] = useState(false);
 
-  const windowHiddenRef = useRef(windowHidden);
-  windowHiddenRef.current = windowHidden;
+  const isEffectivelyHidden = windowHidden || docHidden;
+  const isEffectivelyHiddenRef = useRef(isEffectivelyHidden);
+  isEffectivelyHiddenRef.current = isEffectivelyHidden;
+  const pillTransitionBusyRef = useRef(false);
   const noticeTimerRef = useRef<number | null>(null);
   const consecutiveHotRef = useRef(0);
   const lastThermalAlertAtRef = useRef(0);
@@ -112,7 +212,8 @@ export default function App() {
   const isMonitoringPaused =
     manualPaused ||
     (!forceRunWhileHidden &&
-      (autoPausedOnStart || (windowHidden && settings.pauseWhenHidden)));
+      (autoPausedOnStart ||
+        (isEffectivelyHidden && settings.pauseWhenHidden)));
 
   const { profile, setProfile } = useSystemProfile();
   const {
@@ -121,10 +222,21 @@ export default function App() {
     refresh: refreshMetrics,
     refreshHardwareState,
     syncHardwareState,
+    resetTempPeaks,
   } = useSystemMetrics(
     settings.telemetryIntervalMs,
     !startupResolved || isMonitoringPaused,
   );
+
+  const {
+    arbiter,
+    arbiterBusy,
+    refreshArbiter,
+    setFanArbiterMode,
+    saveFanCurveConfig,
+    previewFanSpeed,
+    cancelFanPreview,
+  } = useFanArbiter(syncHardwareState);
 
   const {
     updateInfo,
@@ -136,17 +248,14 @@ export default function App() {
     checkForUpdates,
     installUpdate,
     restartApp,
-  } = useUpdateChecker(startupResolved && !windowHidden);
+  } = useUpdateChecker(startupResolved && !isEffectivelyHidden);
 
   const {
     slides,
     currentSlide,
     currentIndex,
-    totalSlides,
     folderName,
     isDefaultWallpaper,
-    goPrevious,
-    goNext,
     selectSlide,
     selectUserFolder,
     resetToDefault,
@@ -154,6 +263,8 @@ export default function App() {
 
   const {
     presets,
+    appRules,
+    setRuleForPreset,
     activePresetId,
     setActivePresetId,
     clearActivePreset,
@@ -166,9 +277,82 @@ export default function App() {
 
   useAdaptiveTheme(
     settings.appearanceMode,
-    settings.adaptiveColorIntensity,
+    settings.surfaceStyle,
+    settings.glassOpacity,
+    settings.ambientTint,
+    settings.borderGlow,
     currentSlide,
   );
+
+  // Pausa total de renderizado y CSS cuando la ventana está oculta/minimizada en bandeja
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      const hidden = document.hidden;
+      setDocHidden(hidden);
+      if (!hidden) {
+        setAutoPausedOnStart(false);
+        setForceRunWhileHidden(false);
+        void refreshMetrics();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [refreshMetrics]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle(
+      "km-window-hidden",
+      isEffectivelyHidden,
+    );
+  }, [isEffectivelyHidden]);
+
+  // Congela transiciones y glassSync durante el redimensionado para 0 tirones con KWin
+  useEffect(() => {
+    let settleTimer = 0;
+    const handleResizeStart = () => {
+      const root = document.documentElement;
+      if (!root.classList.contains("km-is-resizing")) {
+        root.classList.add("km-is-resizing");
+        setGlassSyncPaused(true);
+      }
+      if (settleTimer) window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        settleTimer = 0;
+        root.classList.remove("km-is-resizing");
+        setGlassSyncPaused(false);
+        setResizeSettleSeq((seq) => seq + 1);
+        syncAllGlassSurfacesNow();
+      }, 140);
+    };
+
+    window.addEventListener("resize", handleResizeStart);
+    let unlistenNative: (() => void) | undefined;
+    if (isInTauri()) {
+      try {
+        void getCurrentWindow()
+          .onResized(() => {
+            handleResizeStart();
+          })
+          .then((fn) => {
+            unlistenNative = fn;
+          })
+          .catch(() => {});
+      } catch {
+        // Ignorar fuera de Tauri
+      }
+    }
+
+    return () => {
+      if (settleTimer) window.clearTimeout(settleTimer);
+      document.documentElement.classList.remove("km-is-resizing");
+      setGlassSyncPaused(false);
+      window.removeEventListener("resize", handleResizeStart);
+      unlistenNative?.();
+    };
+  }, []);
 
   const handleHardwareNotice = useCallback((message: string | null) => {
     if (noticeTimerRef.current !== null) {
@@ -192,21 +376,55 @@ export default function App() {
     startRecording,
     togglePause: togglePauseRecording,
     stopRecording,
+    configurePassiveReplay,
+    saveReplayClip,
     launchSpectacle,
     openRecordingsFolder,
     openRecordingFile,
     dismissFinished: dismissRecorderFinished,
     dismissMissing: dismissRecorderMissing,
-  } = useScreenRecorder(handleHardwareNotice);
+  } = useScreenRecorder(handleHardwareNotice, isEffectivelyHidden);
+
+  const handleToggleReplayEnabled = useCallback(
+    async (enabled: boolean) => {
+      const ok = await configurePassiveReplay(
+        enabled,
+        settings.replayDurationSecs,
+      );
+      if (ok || !enabled) {
+        setReplayEnabled(enabled);
+      }
+    },
+    [configurePassiveReplay, setReplayEnabled, settings.replayDurationSecs],
+  );
+
+  const handleChangeReplayDuration = useCallback(
+    async (durationSecs: ReplayDurationSecs) => {
+      setReplayDurationSecs(durationSecs);
+      if (settings.replayEnabled) {
+        await configurePassiveReplay(true, durationSecs);
+      }
+    },
+    [configurePassiveReplay, setReplayDurationSecs, settings.replayEnabled],
+  );
 
   // Si el hardware real cambió externamente y ya no coincide con el perfil rápido activo, limpiar resaltado
   useEffect(() => {
     if (!activePresetId || busyPresetId) return;
     const activePreset = presets.find((p) => p.id === activePresetId);
-    if (!activePreset || !doesHardwareMatchPreset(activePreset, metrics.hardware)) {
+    if (
+      !activePreset ||
+      !doesHardwareMatchPreset(activePreset, metrics.hardware)
+    ) {
       clearActivePreset();
     }
-  }, [activePresetId, busyPresetId, clearActivePreset, metrics.hardware, presets]);
+  }, [
+    activePresetId,
+    busyPresetId,
+    clearActivePreset,
+    metrics.hardware,
+    presets,
+  ]);
 
   // Carga estado inicial desde Rust y listeners de bandeja / single-instance / hardware
   useEffect(() => {
@@ -249,6 +467,7 @@ export default function App() {
               setForceRunWhileHidden(false);
               if (visible) {
                 setAutoPausedOnStart(false);
+                void refreshMetrics();
               }
             },
           ),
@@ -266,6 +485,7 @@ export default function App() {
                 setSplashMounted(false);
               }
               void refreshHardwareState();
+              void refreshMetrics();
             },
           ),
         );
@@ -275,8 +495,8 @@ export default function App() {
             "klementine://mini-pill-changed",
             (event) => {
               setMiniPillMode(event.payload.enabled);
+              setCloseMenusSeq((seq) => seq + 1);
               if (event.payload.enabled) {
-                setPaletteOpen(false);
                 setSettingsOpen(false);
                 setEditLayoutMode(false);
               }
@@ -295,7 +515,7 @@ export default function App() {
               } else {
                 setManualPaused(false);
                 setAutoPausedOnStart(false);
-                if (windowHiddenRef.current) {
+                if (isEffectivelyHiddenRef.current) {
                   setForceRunWhileHidden(true);
                 }
               }
@@ -304,14 +524,32 @@ export default function App() {
         );
 
         unlisteners.push(
-          await listen<HardwareState>("klementine://hardware-changed", (event) => {
-            syncHardwareState(event.payload);
-          }),
+          await listen<HardwareState>(
+            "klementine://hardware-changed",
+            (event) => {
+              syncHardwareState(event.payload);
+            },
+          ),
         );
 
         unlisteners.push(
           await listen("klementine://preset-cleared", () => {
             clearActivePreset();
+          }),
+        );
+
+        unlisteners.push(
+          await listen<{ activePresetId: string | null }>(
+            "klementine://app-rule-changed",
+            (event) => {
+              setActivePresetId(event.payload.activePresetId ?? null);
+            },
+          ),
+        );
+
+        unlisteners.push(
+          await listen("klementine://ac-power-switched", () => {
+            void refreshHardwareState();
           }),
         );
 
@@ -340,6 +578,8 @@ export default function App() {
     clearActivePreset,
     handleHardwareNotice,
     refreshHardwareState,
+    refreshMetrics,
+    setActivePresetId,
     syncHardwareState,
   ]);
 
@@ -359,6 +599,14 @@ export default function App() {
     }).catch(() => {});
   }, [settings.minimizeToTrayOnClose]);
 
+  // Sincroniza "Ahorro automático al desconectar" con Rust
+  useEffect(() => {
+    if (!isInTauri()) return;
+    void invoke("set_auto_battery_saver", {
+      enabled: settings.autoBatterySaver,
+    }).catch(() => {});
+  }, [settings.autoBatterySaver]);
+
   // Sincroniza tooltip dinámico de la bandeja con perfil activo y temperaturas reales
   useEffect(() => {
     if (!isInTauri() || !startupResolved) return;
@@ -367,10 +615,12 @@ export default function App() {
       gpuTempC: metricsLoaded ? metrics.gpuTempC : null,
       dgpuSuspended: metrics.dgpuSuspended,
       paused: isMonitoringPaused,
-      profileLabel: formatPowerModeEs(metrics.hardware.powerMode),
+      profileLabel: formatPowerMode(metrics.hardware.powerMode),
     }).catch(() => {});
   }, [
+    formatPowerMode,
     isMonitoringPaused,
+    lang,
     metrics.cpuTempC,
     metrics.dgpuSuspended,
     metrics.gpuTempC,
@@ -404,7 +654,7 @@ export default function App() {
             }).catch(() => {});
           }
           handleHardwareNotice(
-            `Alerta térmica: CPU a ${Math.round(metrics.cpuTempC)} °C sostenidos.`,
+            t("power.thermalAlert", { temp: Math.round(metrics.cpuTempC) }),
           );
         }
       }
@@ -412,6 +662,7 @@ export default function App() {
       consecutiveHotRef.current = 0;
     }
   }, [
+    formatCpuModeLabel,
     handleHardwareNotice,
     isMonitoringPaused,
     metrics.cpuTempC,
@@ -419,6 +670,7 @@ export default function App() {
     metrics.hardware.cpuMaxPerfPct,
     metricsLoaded,
     settings.thermalAlertsEnabled,
+    t,
   ]);
 
   const handleDismissSplash = useCallback(() => {
@@ -433,27 +685,94 @@ export default function App() {
   }, [settings.motionPreference, splashDismissed, splashMounted]);
 
   const canControlFans =
-    profile?.capabilities.fanControl ?? metrics.hardware.nitroSenseAvailable;
+    metrics.hardware.fanControlWritable ??
+    profile?.capabilities.fanControl ??
+    metrics.hardware.nitroSenseAvailable;
 
-  // Acciones de hardware centralizadas (limpian el perfil rápido activo si el usuario cambia controles manuales)
   const handleSelectPowerMode = useCallback(
     async (mode: PowerModeId) => {
       clearActivePreset();
+      const cpuLimitMode: Exclude<CpuLimitMode, "custom"> =
+        mode === "quiet" ? "eco" : mode === "turbo" ? "turbo" : "gaming";
+      const currentFanMode: FanModeId =
+        metrics.hardware.maxFan ||
+        arbiter?.mode === "max" ||
+        metrics.hardware.fanMode === "max"
+          ? "max"
+          : (arbiter?.mode ?? metrics.hardware.fanMode);
+      const isCurve = canControlFans && currentFanMode === "curve";
+      const isManualOrMax =
+        canControlFans &&
+        (currentFanMode === "manual" ||
+          currentFanMode === "breeze" ||
+          currentFanMode === "turbo" ||
+          currentFanMode === "max");
+      const modeLabel = formatPowerMode(mode);
+
       try {
+        if (isCurve) {
+          // Cambia el modo de energía de CPU respetando la curva personalizada del usuario
+          const updated = await invoke<HardwareState>("set_cpu_limit", {
+            mode: cpuLimitMode,
+            customPct: null,
+          });
+          syncHardwareState(updated);
+          if (!isMonitoringPaused) await refreshMetrics();
+          handleHardwareNotice(
+            t("power.modeKeepingCurve", { mode: modeLabel }),
+          );
+          return;
+        }
+
+        if (isManualOrMax && (mode === "quiet" || mode === "balanced")) {
+          // Devuelve los ventiladores a Auto vía fan_arbiter para silenciar el equipo de inmediato
+          const updated = await invoke<HardwareState>("set_cpu_limit", {
+            mode: cpuLimitMode,
+            customPct: null,
+          });
+          syncHardwareState(updated);
+          await setFanArbiterMode("auto");
+          if (!isMonitoringPaused) await refreshMetrics();
+          handleHardwareNotice(t("power.modeFansAuto", { mode: modeLabel }));
+          return;
+        }
+
+        if (isManualOrMax && mode === "turbo") {
+          // Cambia CPU a Turbo manteniendo el ajuste Manual o Máx de ventiladores intacto
+          const updated = await invoke<HardwareState>("set_cpu_limit", {
+            mode: "turbo",
+            customPct: null,
+          });
+          syncHardwareState(updated);
+          if (!isMonitoringPaused) await refreshMetrics();
+          handleHardwareNotice(t("power.profileActive", { name: modeLabel }));
+          return;
+        }
+
         const updated = await invoke<HardwareState>("set_power_mode", { mode });
         syncHardwareState(updated);
+        void refreshArbiter();
         if (!isMonitoringPaused) await refreshMetrics();
-        handleHardwareNotice(`Perfil ${formatPowerModeEs(mode)} activo`);
+        handleHardwareNotice(t("power.profileActive", { name: modeLabel }));
       } catch (err) {
-        handleHardwareNotice(formatInvokeError(err));
+        handleHardwareNotice(formatInvokeError(err, lang));
       }
     },
     [
+      arbiter?.mode,
+      canControlFans,
       clearActivePreset,
+      formatPowerMode,
       handleHardwareNotice,
       isMonitoringPaused,
+      lang,
+      metrics.hardware.fanMode,
+      metrics.hardware.maxFan,
+      refreshArbiter,
       refreshMetrics,
+      setFanArbiterMode,
       syncHardwareState,
+      t,
     ],
   );
 
@@ -469,66 +788,85 @@ export default function App() {
         if (!isMonitoringPaused) await refreshMetrics();
         const label =
           mode === "eco"
-            ? "Silencio"
+            ? t("power.quiet")
             : mode === "gaming"
-              ? "Equilibrado"
-              : "Turbo";
-        handleHardwareNotice(`CPU en ${label}`);
+              ? t("power.balanced")
+              : t("power.turbo");
+        handleHardwareNotice(t("power.cpuIn", { name: label }));
       } catch (err) {
-        handleHardwareNotice(formatInvokeError(err));
+        handleHardwareNotice(formatInvokeError(err, lang));
       }
     },
     [
       clearActivePreset,
       handleHardwareNotice,
       isMonitoringPaused,
+      lang,
       refreshMetrics,
       syncHardwareState,
+      t,
     ],
   );
 
-  const handleSetFanSpeeds = useCallback(
-    async (cpuPct: number, gpuPct: number, label: string) => {
+  const handleSetFanArbiterMode = useCallback(
+    async (mode: FanModeId, percent?: number, noticeLabel?: string) => {
       clearActivePreset();
       try {
-        const updated = await invoke<HardwareState>("set_fan_speeds", {
-          cpuPct,
-          gpuPct,
-        });
-        syncHardwareState(updated);
+        await setFanArbiterMode(mode, percent);
         if (!isMonitoringPaused) await refreshMetrics();
-        handleHardwareNotice(label);
+        if (noticeLabel) {
+          handleHardwareNotice(noticeLabel);
+        }
       } catch (err) {
-        handleHardwareNotice(formatInvokeError(err));
+        handleHardwareNotice(formatInvokeError(err, lang));
       }
     },
     [
       clearActivePreset,
       handleHardwareNotice,
       isMonitoringPaused,
+      lang,
       refreshMetrics,
-      syncHardwareState,
+      setFanArbiterMode,
+    ],
+  );
+
+  const handleSaveFanCurveConfig = useCallback(
+    async (config: FanCurveConfig, activateCurve = false) => {
+      if (activateCurve) {
+        clearActivePreset();
+      }
+      try {
+        await saveFanCurveConfig(config, activateCurve);
+        if (!isMonitoringPaused) await refreshMetrics();
+        handleHardwareNotice(
+          activateCurve ? t("power.curveApplied") : t("power.curveSaved"),
+        );
+      } catch (err) {
+        handleHardwareNotice(formatInvokeError(err, lang));
+      }
+    },
+    [
+      clearActivePreset,
+      handleHardwareNotice,
+      isMonitoringPaused,
+      lang,
+      refreshMetrics,
+      saveFanCurveConfig,
+      t,
     ],
   );
 
   const handleToggleCpuTurbo = useCallback(async () => {
-    const turboOn = metrics.hardware.cpuLimitMode !== "eco";
+    const turboOn =
+      metrics.hardware.cpuTurboEnabled ??
+      metrics.hardware.cpuLimitMode !== "eco";
     await handleSetCpuLimit(turboOn ? "eco" : "gaming");
-  }, [handleSetCpuLimit, metrics.hardware.cpuLimitMode]);
-
-  const handleSetFanPreset = useCallback(
-    async (mode: "auto" | "breeze" | "turbo") => {
-      const pct = mode === "auto" ? 0 : mode === "breeze" ? 50 : 100;
-      const label =
-        mode === "auto"
-          ? "Ventiladores en Auto"
-          : mode === "breeze"
-            ? "Ventiladores al 50% (Brisa)"
-            : "Max Fan activado";
-      await handleSetFanSpeeds(pct, pct, label);
-    },
-    [handleSetFanSpeeds],
-  );
+  }, [
+    handleSetCpuLimit,
+    metrics.hardware.cpuLimitMode,
+    metrics.hardware.cpuTurboEnabled,
+  ]);
 
   const handleToggleBatteryLimiter = useCallback(async () => {
     const nextEnabled = !metrics.hardware.batteryLimiter;
@@ -539,46 +877,44 @@ export default function App() {
       syncHardwareState(updated);
       if (!isMonitoringPaused) await refreshMetrics();
       handleHardwareNotice(
-        nextEnabled
-          ? "Límite de carga al 80% activado"
-          : "Límite de carga al 80% desactivado",
+        nextEnabled ? t("power.batteryLimitOn") : t("power.batteryLimitOff"),
       );
     } catch (err) {
-      handleHardwareNotice(formatInvokeError(err));
+      handleHardwareNotice(formatInvokeError(err, lang));
     }
   }, [
     handleHardwareNotice,
     isMonitoringPaused,
+    lang,
     metrics.hardware.batteryLimiter,
     refreshMetrics,
     syncHardwareState,
+    t,
   ]);
 
   const handleToggleMaxFan = useCallback(async () => {
     const nextEnabled = !metrics.hardware.maxFan;
     clearActivePreset();
     try {
-      const updated = await invoke<HardwareState>("set_max_fan", {
-        enabled: nextEnabled,
-      });
-      syncHardwareState(updated);
+      await setFanArbiterMode(nextEnabled ? "max" : "auto");
       if (!isMonitoringPaused) await refreshMetrics();
       handleHardwareNotice(
-        nextEnabled ? "Max Fan activado" : "Ventiladores en Auto",
+        nextEnabled ? t("power.maxFanOn") : t("power.fansAuto"),
       );
     } catch (err) {
-      handleHardwareNotice(formatInvokeError(err));
+      handleHardwareNotice(formatInvokeError(err, lang));
     }
   }, [
     clearActivePreset,
     handleHardwareNotice,
     isMonitoringPaused,
+    lang,
     metrics.hardware.maxFan,
     refreshMetrics,
-    syncHardwareState,
+    setFanArbiterMode,
+    t,
   ]);
 
-  // Bug 5: Clicar un perfil rápido ya activo lo desactiva volviendo a Equilibrado + Auto
   const handleTogglePreset = useCallback(
     async (preset: UserPreset) => {
       if (busyPresetId) return;
@@ -589,18 +925,25 @@ export default function App() {
         if (isAlreadyActive) {
           const updated = await revertPresetToBalancedAuto();
           syncHardwareState(updated);
+          void refreshArbiter();
           clearActivePreset();
           if (!isMonitoringPaused) await refreshMetrics();
-          handleHardwareNotice(`${preset.name} desactivado · Equilibrado`);
+          handleHardwareNotice(
+            t("power.presetDeactivated", { name: preset.name }),
+          );
         } else {
-          const updated = await applyUserPresetToHardware(preset, canControlFans);
+          const updated = await applyUserPresetToHardware(
+            preset,
+            canControlFans,
+          );
           syncHardwareState(updated);
+          void refreshArbiter();
           setActivePresetId(preset.id);
           if (!isMonitoringPaused) await refreshMetrics();
-          handleHardwareNotice(`${preset.name} activo`);
+          handleHardwareNotice(t("power.presetActive", { name: preset.name }));
         }
       } catch (err) {
-        handleHardwareNotice(formatInvokeError(err));
+        handleHardwareNotice(formatInvokeError(err, lang));
       } finally {
         setBusyPresetId(null);
       }
@@ -612,46 +955,50 @@ export default function App() {
       clearActivePreset,
       handleHardwareNotice,
       isMonitoringPaused,
+      lang,
+      refreshArbiter,
       refreshMetrics,
       setActivePresetId,
       syncHardwareState,
+      t,
     ],
   );
 
   const openSettingsAt = useCallback((section: SettingsSection) => {
+    setCleanCanvasMode(false);
+    setEditLayoutMode(false);
     setSettingsSection(section);
     setSettingsOpen(true);
-    setPaletteOpen(false);
   }, []);
 
+  // Cierra automáticamente cualquier desplegable, menú o modal ANTES de redimensionar la ventana en Modo Píldora
   const handleToggleMiniPill = useCallback(
     (forceValue?: boolean) => {
+      if (pillTransitionBusyRef.current) return;
       const target = forceValue ?? !miniPillMode;
-      setPaletteOpen(false);
-      if (target) setSettingsOpen(false);
-      if (isInTauri()) {
-        void invoke<boolean>("set_mini_pill_mode", { enabled: target })
-          .then((res) => setMiniPillMode(res))
-          .catch((err) => handleHardwareNotice(formatInvokeError(err)));
-      } else {
-        setMiniPillMode(target);
-      }
-    },
-    [handleHardwareNotice, miniPillMode],
-  );
+      pillTransitionBusyRef.current = true;
 
-  const handleToggleMonitoringPause = useCallback(() => {
-    if (isMonitoringPaused) {
-      setManualPaused(false);
-      setAutoPausedOnStart(false);
-      if (windowHiddenRef.current) setForceRunWhileHidden(true);
-      handleHardwareNotice("Sensores reanudados");
-    } else {
-      setManualPaused(true);
-      setForceRunWhileHidden(false);
-      handleHardwareNotice("Sensores en pausa");
-    }
-  }, [handleHardwareNotice, isMonitoringPaused]);
+      setCloseMenusSeq((seq) => seq + 1);
+      setEditLayoutMode(false);
+      setCleanCanvasMode(false);
+      if (target) setSettingsOpen(false);
+
+      window.requestAnimationFrame(() => {
+        if (isInTauri()) {
+          void invoke<boolean>("set_mini_pill_mode", { enabled: target })
+            .then((res) => setMiniPillMode(res))
+            .catch((err) => handleHardwareNotice(formatInvokeError(err, lang)))
+            .finally(() => {
+              pillTransitionBusyRef.current = false;
+            });
+        } else {
+          setMiniPillMode(target);
+          pillTransitionBusyRef.current = false;
+        }
+      });
+    },
+    [handleHardwareNotice, lang, miniPillMode],
+  );
 
   const handleToggleAutostart = useCallback(
     (enabled: boolean) => {
@@ -670,10 +1017,10 @@ export default function App() {
         startMinimized: nextMinimized,
       })
         .then((status) => setAutostart(status))
-        .catch((err) => handleHardwareNotice(formatInvokeError(err)))
+        .catch((err) => handleHardwareNotice(formatInvokeError(err, lang)))
         .finally(() => setAutostartBusy(false));
     },
-    [autostart.startMinimized, handleHardwareNotice],
+    [autostart.startMinimized, handleHardwareNotice, lang],
   );
 
   const handleToggleStartMinimized = useCallback(
@@ -689,15 +1036,59 @@ export default function App() {
         startMinimized,
       })
         .then((status) => setAutostart(status))
-        .catch((err) => handleHardwareNotice(formatInvokeError(err)))
+        .catch((err) => handleHardwareNotice(formatInvokeError(err, lang)))
         .finally(() => setAutostartBusy(false));
     },
-    [autostart.enabled, handleHardwareNotice],
+    [autostart.enabled, handleHardwareNotice, lang],
   );
+
+  const handleToggleEditLayout = useCallback(() => {
+    setSettingsOpen(false);
+    setCleanCanvasMode(false);
+    setEditLayoutMode((prev) => !prev);
+  }, []);
+
+  const handleToggleCleanCanvas = useCallback(() => {
+    setSettingsOpen(false);
+    setEditLayoutMode(false);
+    setCloseMenusSeq((seq) => seq + 1);
+    setCleanCanvasMode((prev) => !prev);
+  }, []);
+
+  const handleExitCleanCanvas = useCallback(() => {
+    setCleanCanvasMode(false);
+  }, []);
+
+  const handleToggleSettings = useCallback(() => {
+    setEditLayoutMode(false);
+    setCleanCanvasMode(false);
+    setSettingsOpen((prev) => !prev);
+  }, []);
+
+  const handleCloseSettings = useCallback(() => {
+    setSettingsOpen(false);
+  }, []);
+
+  const handleExitEditLayout = useCallback(() => {
+    setEditLayoutMode(false);
+  }, []);
+
+  const handleOpenComponents = useCallback(() => {
+    openSettingsAt("Mi equipo");
+  }, [openSettingsAt]);
+
+  const handleEnterMiniPill = useCallback(() => {
+    handleToggleMiniPill(true);
+  }, [handleToggleMiniPill]);
+
+  const handleResetWidgetLayout = useCallback(() => {
+    resetPortadaLayoutNow();
+    handleHardwareNotice(t("power.layoutReset"));
+  }, [handleHardwareNotice, t]);
 
   const splashBlocking = splashMounted && !splashDismissed;
 
-  // Atajos de teclado globales (Ctrl+, Ajustes, Ctrl+K Paleta, ←/→ fondos en Portada, Esc salir de Píldora)
+  // Atajos de teclado globales (Ctrl+, Ajustes, Z Fondo limpio, Esc restaurar)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (splashBlocking) return;
@@ -710,18 +1101,10 @@ export default function App() {
         return;
       }
 
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setSettingsOpen(false);
-        setEditLayoutMode(false);
-        setPaletteOpen((prev) => !prev);
-        return;
-      }
-
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === ",") {
         e.preventDefault();
-        setPaletteOpen(false);
         setEditLayoutMode(false);
+        setCleanCanvasMode(false);
         setSettingsOpen((prev) => !prev);
         return;
       }
@@ -732,16 +1115,30 @@ export default function App() {
         return;
       }
 
-      if (paletteOpen || settingsOpen || editLayoutMode) return;
-      if (isEditableTarget(e.target)) return;
+      if (cleanCanvasMode && e.key === "Escape") {
+        e.preventDefault();
+        setCleanCanvasMode(false);
+        return;
+      }
 
-      if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-        if (e.key === "ArrowLeft") {
+      if (
+        !settingsOpen &&
+        !editLayoutMode &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        (e.key === "z" || e.key === "Z")
+      ) {
+        const target = e.target as HTMLElement | null;
+        const isTyping =
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement ||
+          target instanceof HTMLSelectElement ||
+          Boolean(target?.isContentEditable);
+        if (!isTyping) {
           e.preventDefault();
-          goPrevious();
-        } else if (e.key === "ArrowRight") {
-          e.preventDefault();
-          goNext();
+          setCloseMenusSeq((seq) => seq + 1);
+          setCleanCanvasMode((prev) => !prev);
         }
       }
     };
@@ -749,12 +1146,10 @@ export default function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
+    cleanCanvasMode,
     editLayoutMode,
-    goNext,
-    goPrevious,
     handleToggleMiniPill,
     miniPillMode,
-    paletteOpen,
     settingsOpen,
     splashBlocking,
   ]);
@@ -765,12 +1160,15 @@ export default function App() {
         metrics={metrics}
         paused={isMonitoringPaused}
         recorderStatus={recorderStatus}
+        replayEnabled={settings.replayEnabled}
+        replayDurationSecs={settings.replayDurationSecs}
         liveElapsedSecs={liveElapsedSecs}
         lastFinished={recorderFinished}
         missingComponentMsg={recorderMissingMsg}
         onStartRecording={startRecording}
         onTogglePauseRecording={togglePauseRecording}
         onStopRecording={stopRecording}
+        onSaveReplayClip={saveReplayClip}
         onLaunchSpectacle={launchSpectacle}
         onOpenRecordingsFolder={openRecordingsFolder}
         onOpenRecordingFile={openRecordingFile}
@@ -778,7 +1176,7 @@ export default function App() {
         onDismissMissing={dismissRecorderMissing}
         onOpenComponentsSettings={() => {
           handleToggleMiniPill(false);
-          openSettingsAt("Componentes");
+          openSettingsAt("Mi equipo");
         }}
         onSelectCpuMode={handleSetCpuLimit}
         onRestoreWindow={() => handleToggleMiniPill(false)}
@@ -799,46 +1197,40 @@ export default function App() {
         updateAvailable={Boolean(updateInfo?.updateAvailable)}
         settingsOpen={settingsOpen}
         editLayoutMode={editLayoutMode}
-        onToggleEditLayout={() => {
-          setSettingsOpen(false);
-          setPaletteOpen(false);
-          setEditLayoutMode((prev) => !prev);
-        }}
-        onOpenSettings={() => {
-          setEditLayoutMode(false);
-          setSettingsOpen((prev) => !prev);
-        }}
-        onOpenCommandPalette={() => {
-          setSettingsOpen(false);
-          setEditLayoutMode(false);
-          setPaletteOpen(true);
-        }}
+        cleanCanvasMode={cleanCanvasMode}
+        onToggleCleanCanvas={handleToggleCleanCanvas}
+        onToggleEditLayout={handleToggleEditLayout}
+        onOpenSettings={handleToggleSettings}
       />
 
       <PortadaView
         metrics={metrics}
         profile={profile}
         currentSlide={currentSlide}
-        totalSlides={totalSlides}
-        folderName={folderName}
+        windowHidden={isEffectivelyHidden}
+        cleanCanvasMode={cleanCanvasMode}
+        onExitCleanCanvas={handleExitCleanCanvas}
+        resizeSettleSeq={resizeSettleSeq}
+        closeMenusSeq={closeMenusSeq}
         presets={presets}
+        appRules={appRules}
         activePresetId={activePresetId}
         busyPresetId={busyPresetId}
         canAddPreset={canAddPreset}
         editLayoutMode={editLayoutMode}
-        onExitEditLayout={() => setEditLayoutMode(false)}
+        onExitEditLayout={handleExitEditLayout}
         recorderStatus={recorderStatus}
+        replayEnabled={settings.replayEnabled}
+        replayDurationSecs={settings.replayDurationSecs}
         liveElapsedSecs={liveElapsedSecs}
         recorderFinished={recorderFinished}
         recorderMissingMsg={recorderMissingMsg}
         hardwareNotice={hardwareNotice}
-        onPreviousWallpaper={goPrevious}
-        onNextWallpaper={goNext}
-        onSelectWallpaperFolder={selectUserFolder}
+        onHardwareNotice={handleHardwareNotice}
+        onResetTempPeaks={resetTempPeaks}
         onSelectPowerMode={handleSelectPowerMode}
-        onSetCpuLimit={handleSetCpuLimit}
         onToggleCpuTurbo={handleToggleCpuTurbo}
-        onSetFanSpeeds={handleSetFanSpeeds}
+        onSetFanArbiterMode={handleSetFanArbiterMode}
         onToggleBatteryLimiter={handleToggleBatteryLimiter}
         onToggleMaxFan={handleToggleMaxFan}
         onTogglePreset={handleTogglePreset}
@@ -846,33 +1238,37 @@ export default function App() {
         onUpdatePreset={updatePreset}
         onDeletePreset={deletePreset}
         onResetPresets={resetPresets}
+        onSetRuleForPreset={setRuleForPreset}
         onStartRecording={startRecording}
         onTogglePauseRecording={togglePauseRecording}
         onStopRecording={stopRecording}
+        onSaveReplayClip={saveReplayClip}
         onLaunchSpectacle={launchSpectacle}
         onOpenRecordingsFolder={openRecordingsFolder}
         onOpenRecordingFile={openRecordingFile}
         onDismissRecorderFinished={dismissRecorderFinished}
         onDismissRecorderMissing={dismissRecorderMissing}
-        onOpenComponents={() => openSettingsAt("Componentes")}
-        onEnterMiniPill={() => handleToggleMiniPill(true)}
+        onOpenComponents={handleOpenComponents}
+        onEnterMiniPill={handleEnterMiniPill}
       />
 
       <SettingsModal
         open={settingsOpen}
         activeSection={settingsSection}
         onChangeSection={setSettingsSection}
-        onClose={() => setSettingsOpen(false)}
+        onClose={handleCloseSettings}
         metrics={metrics}
         profile={profile}
+        arbiter={arbiter}
+        arbiterBusy={arbiterBusy}
         settings={settings}
         autostart={autostart}
         autostartBusy={autostartBusy}
+        recorderStatus={recorderStatus}
         slides={slides}
         currentSlideIndex={currentIndex}
         folderName={folderName}
         isDefaultWallpaper={isDefaultWallpaper}
-        autoRunDiagnosticSeq={autoRunDiagnosticSeq}
         updateInfo={updateInfo}
         checkingUpdates={checkingUpdates}
         installingUpdate={installingUpdate}
@@ -881,50 +1277,34 @@ export default function App() {
         installError={installError}
         onSyncHardwareState={syncHardwareState}
         onSyncProfile={setProfile}
+        onSetFanArbiterMode={handleSetFanArbiterMode}
+        onSaveFanCurveConfig={handleSaveFanCurveConfig}
+        onPreviewFanSpeed={previewFanSpeed}
+        onCancelFanPreview={cancelFanPreview}
         onClearActivePreset={clearActivePreset}
         onRefreshMetrics={refreshMetrics}
         onSelectWallpaperFolder={selectUserFolder}
         onSelectWallpaperSlide={selectSlide}
         onResetWallpaperToDefault={resetToDefault}
         onChangeAppearanceMode={setAppearanceMode}
-        onChangeAdaptiveColorIntensity={setAdaptiveColorIntensity}
-        onChangeWindowTransparency={setWindowTransparency}
+        onChangeSurfaceStyle={setSurfaceStyle}
+        onChangeGlassOpacity={setGlassOpacity}
+        onChangeAmbientTint={setAmbientTint}
+        onToggleBorderGlow={setBorderGlow}
+        onChangeWallpaperPositionY={setWallpaperPositionY}
         onToggleAutostart={handleToggleAutostart}
         onToggleStartMinimized={handleToggleStartMinimized}
         onToggleMinimizeToTray={setMinimizeToTrayOnClose}
+        onToggleAutoBatterySaver={setAutoBatterySaver}
+        onToggleReplayEnabled={handleToggleReplayEnabled}
+        onChangeReplayDuration={handleChangeReplayDuration}
+        onChangeLanguage={setLanguage}
         onCheckForUpdates={checkForUpdates}
         onInstallUpdate={installUpdate}
         onRestartApp={restartApp}
+        onOpenRecordingsFolder={openRecordingsFolder}
+        onResetWidgetLayout={handleResetWidgetLayout}
         onHardwareNotice={handleHardwareNotice}
-      />
-
-      <CommandPalette
-        open={paletteOpen}
-        settings={settings}
-        metrics={metrics}
-        profile={profile}
-        presets={presets}
-        activePresetId={activePresetId}
-        miniPillMode={miniPillMode}
-        monitoringPaused={isMonitoringPaused}
-        onClose={() => setPaletteOpen(false)}
-        onOpenSettingsSection={openSettingsAt}
-        onRunDeepDiagnostic={() => {
-          openSettingsAt("Salud del PC");
-          setAutoRunDiagnosticSeq((seq) => seq + 1);
-        }}
-        onCheckForUpdates={() => {
-          openSettingsAt("Actualizaciones");
-          void checkForUpdates(true);
-        }}
-        onToggleMiniPill={() => handleToggleMiniPill()}
-        onToggleMonitoringPause={handleToggleMonitoringPause}
-        onSelectPowerMode={handleSelectPowerMode}
-        onSetFanPreset={handleSetFanPreset}
-        onToggleBatteryLimiter={handleToggleBatteryLimiter}
-        onToggleUserPreset={handleTogglePreset}
-        onChangeAppearanceMode={setAppearanceMode}
-        onChangeWindowTransparency={setWindowTransparency}
       />
     </div>
   );

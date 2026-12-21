@@ -1,5 +1,6 @@
 import { useEffect, useRef, type MouseEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useI18n } from "../i18n";
 
 interface SplashScreenProps {
   visible: boolean;
@@ -198,6 +199,7 @@ function createParticles(width: number, height: number, count: number): FluidPar
 }
 
 export function SplashScreen({ visible, onStart }: SplashScreenProps) {
+  const { t } = useI18n();
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const startedRef = useRef(false);
@@ -655,7 +657,7 @@ export function SplashScreen({ visible, onStart }: SplashScreenProps) {
     <div
       role="dialog"
       aria-modal={visible}
-      aria-label="Bienvenida a Klementine"
+      aria-label={t("splash.ariaLabel")}
       aria-hidden={!visible}
       onMouseMove={handlePointerMove}
       onMouseLeave={handlePointerLeave}
@@ -712,11 +714,11 @@ export function SplashScreen({ visible, onStart }: SplashScreenProps) {
               ? "inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 12px 32px -10px rgba(14, 116, 144, 0.25)"
               : "inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 16px 38px -12px rgba(0, 0, 0, 0.48), 0 0 28px -6px rgba(56, 189, 248, 0.28)",
           }}
-          className={`group matte-press flex cursor-pointer items-center gap-3 rounded-full px-11 py-3.5 text-[clamp(15px,1.12vw,17px)] font-medium backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cyan-300 ${
+          className={`group matte-press flex cursor-pointer items-center gap-3 rounded-full px-11 py-3.5 text-[clamp(15px,1.12vw,17px)] font-medium transition-all duration-200 hover:-translate-y-0.5 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cyan-300 ${
             lightMode ? "text-[#0e2a39]" : "text-white"
           }`}
         >
-          <span>Empezar</span>
+          <span>{t("splash.start")}</span>
           <svg
             width="17"
             height="17"

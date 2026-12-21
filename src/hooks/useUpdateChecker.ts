@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { APP_VERSION, PROJECT_LINKS } from "../config/appLinks";
+import { translate, useI18n } from "../i18n";
 import type {
+  ResolvedLanguage,
   UpdateCheckResult,
   UpdateInstallResult,
   UpdateProgressEvent,
@@ -63,6 +65,7 @@ function emptyWebResult(
 async function checkUpdatesWebFallback(
   repoUrl: string,
   currentVersion: string,
+  lang: ResolvedLanguage,
 ): Promise<UpdateCheckResult> {
   const match = repoUrl
     .trim()
@@ -72,7 +75,7 @@ async function checkUpdatesWebFallback(
     return emptyWebResult(
       currentVersion,
       "unavailable",
-      "La URL configurada del proyecto debe apuntar a un repositorio en GitHub.",
+      translate(lang, "updater.invalidRepo"),
     );
   }
 
@@ -92,7 +95,7 @@ async function checkUpdatesWebFallback(
       return emptyWebResult(
         currentVersion,
         "no_releases",
-        `Aún no hay versiones publicadas en GitHub Releases. Estás usando v${currentVersion}.`,
+        translate(lang, "updater.noReleases", { version: currentVersion }),
       );
     }
 
@@ -100,7 +103,7 @@ async function checkUpdatesWebFallback(
       return emptyWebResult(
         currentVersion,
         "unavailable",
-        "GitHub ha limitado temporalmente las consultas desde esta red. Inténtalo de nuevo en unos minutos.",
+        translate(lang, "updater.rateLimited"),
       );
     }
 
@@ -108,7 +111,7 @@ async function checkUpdatesWebFallback(
       return emptyWebResult(
         currentVersion,
         "unavailable",
-        "El servicio de actualizaciones no está disponible ahora mismo. Inténtalo más tarde.",
+        translate(lang, "updater.unavailable"),
       );
     }
 
@@ -125,7 +128,7 @@ async function checkUpdatesWebFallback(
       return emptyWebResult(
         currentVersion,
         "no_releases",
-        `Aún no hay versiones públicas definitivas en el repositorio. Estás usando v${currentVersion}.`,
+        translate(lang, "updater.noFinalReleases", { version: currentVersion }),
       );
     }
 
@@ -142,8 +145,8 @@ async function checkUpdatesWebFallback(
       notes,
       status: updateAvailable ? "update_available" : "up_to_date",
       message: updateAvailable
-        ? `Hay una nueva versión disponible: Klementine v${rawTag}.`
-        : "Todo está actualizado. Tienes instalada la versión más reciente de Klementine.",
+        ? translate(lang, "updater.newVersionMsg", { version: rawTag })
+        : translate(lang, "updater.upToDateMsg"),
       installKind: "external",
       downloadUrl: null,
       assetName: null,
@@ -154,7 +157,7 @@ async function checkUpdatesWebFallback(
     return emptyWebResult(
       currentVersion,
       "offline",
-      "No se pudo conectar a internet para comprobar actualizaciones. Revisa tu conexión e inténtalo más tarde.",
+      translate(lang, "updater.offline"),
     );
   } finally {
     window.clearTimeout(timeoutId);
@@ -162,6 +165,7 @@ async function checkUpdatesWebFallback(
 }
 
 export function useUpdateChecker(autoCheckEnabled: boolean) {
+  const { lang, t } = useI18n();
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
@@ -190,7 +194,11 @@ export function useUpdateChecker(autoCheckEnabled: boolean) {
         ? await invoke<UpdateCheckResult>("check_for_updates", {
             repoUrl: PROJECT_LINKS.githubRepo,
           })
-        : await checkUpdatesWebFallback(PROJECT_LINKS.githubRepo, APP_VERSION);
+        : await checkUpdatesWebFallback(
+            PROJECT_LINKS.githubRepo,
+            APP_VERSION,
+            lang,
+          );
 
       if (manual) {
         const elapsed = Date.now() - startedAt;
@@ -205,11 +213,7 @@ export function useUpdateChecker(autoCheckEnabled: boolean) {
       setCheckSeq((seq) => seq + 1);
     } catch {
       setUpdateInfo(
-        emptyWebResult(
-          APP_VERSION,
-          "offline",
-          "No se pudo comprobar ahora mismo. Revisa tu conexión e inténtalo más tarde.",
-        ),
+        emptyWebResult(APP_VERSION, "offline", t("updater.checkFailed")),
       );
       setLastCheckedAt(Date.now());
       setCheckSeq((seq) => seq + 1);
@@ -217,7 +221,7 @@ export function useUpdateChecker(autoCheckEnabled: boolean) {
       inFlightRef.current = false;
       setCheckingUpdates(false);
     }
-  }, []);
+  }, [lang, t]);
 
   const installUpdate = useCallback(async () => {
     if (
@@ -238,7 +242,7 @@ export function useUpdateChecker(autoCheckEnabled: boolean) {
       progress: 3,
       downloadedBytes: 0,
       totalBytes: updateInfo.assetSize ?? 0,
-      message: "Preparando descarga segura desde GitHub Releases…",
+      message: t("updater.preparingDownload"),
     });
 
     let unlisten: UnlistenFn | null = null;
@@ -270,7 +274,7 @@ export function useUpdateChecker(autoCheckEnabled: boolean) {
           ? err
           : err instanceof Error
             ? err.message
-            : "No se pudo completar la actualización automática.";
+            : t("updater.installFailed");
       setInstallError(msg);
     } finally {
       if (unlisten) {
@@ -279,7 +283,7 @@ export function useUpdateChecker(autoCheckEnabled: boolean) {
       installInFlightRef.current = false;
       setInstallingUpdate(false);
     }
-  }, [updateInfo]);
+  }, [t, updateInfo]);
 
   const restartApp = useCallback(async () => {
     if (!isInTauri()) return;
@@ -291,10 +295,10 @@ export function useUpdateChecker(autoCheckEnabled: boolean) {
           ? err
           : err instanceof Error
             ? err.message
-            : "No se pudo reiniciar Klementine automáticamente.";
+            : t("updater.restartFailed");
       setInstallError(msg);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (!autoCheckEnabled || hasAutoCheckedRef.current) return;

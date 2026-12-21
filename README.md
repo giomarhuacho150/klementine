@@ -4,138 +4,126 @@
 
 # Klementine
 
-**Centro de control de hardware, telemetría y grabación de pantalla nativo para Linux**
+**Lightweight native hardware, thermal & desktop control center for Linux**
 
-<sub>v1.2.0 · Portátiles y sobremesa · Wayland y X11 · Rust + Tauri v2 · Licencia MIT</sub>
+<sub>v1.3.0 · Laptops & Desktops · Wayland & X11 · Rust + Tauri 2 · MIT License</sub>
 
 <p>
-  <a href="https://github.com/giomarhuacho150/klementine/releases/latest"><strong>Descargar v1.2.0</strong></a> ·
-  <a href="#instalación"><strong>Instalación</strong></a> ·
-  <a href="#qué-ofrece-v120"><strong>Novedades</strong></a> ·
-  <a href="#módulos-y-compatibilidad"><strong>Compatibilidad</strong></a> ·
-  <a href="CHANGELOG.md"><strong>Historial de cambios</strong></a>
+  <strong>English</strong> · <a href="README.es.md">Español</a>
+</p>
+
+<p>
+  <a href="https://github.com/giomarhuacho150/klementine/releases/latest"><strong>Download v1.3.0</strong></a> ·
+  <a href="#features"><strong>Features</strong></a> ·
+  <a href="#installation"><strong>Installation</strong></a> ·
+  <a href="#thermal-safety"><strong>Thermal Safety</strong></a> ·
+  <a href="#help-add-your-laptop"><strong>Hardware Support</strong></a>
 </p>
 
 </div>
 
 ---
 
-## Capturas
+Klementine is a fast, quiet, zero-bloat Linux desktop control center built with **Rust**, **Tauri 2**, and **React**. Born on the Acer Nitro V15 and expanding universally across Linux laptops and desktops, it puts thermal-safe fan control, power profiles, live telemetry, media & audio controls, and passive background instant replay on top of your own wallpaper—while idling at **0% CPU in the system tray**.
 
-<p align="center">
-  <img src="docs/screenshots/portada.png" alt="Portada de Klementine v1.2.0 con controles directos de CPU, GPU y ventiladores" width="100%" />
-</p>
+## Features
 
-<details>
-<summary>Ver panel de Ajustes (Salud del PC, Apariencia, Componentes y Actualizaciones)</summary>
-
-| Salud del PC | Apariencia |
-| :---: | :---: |
-| ![Salud del PC](docs/screenshots/salud.png) | ![Apariencia](docs/screenshots/apariencia.png) |
-
-| Componentes | Actualizaciones |
-| :---: | :---: |
-| ![Componentes](docs/screenshots/componentes.png) | ![Actualizaciones](docs/screenshots/actualizaciones.png) |
-
-</details>
-
----
-
-## Qué ofrece v1.2.0
-
-Klementine reúne el control térmico, la telemetría esencial y la grabación de pantalla en una interfaz limpia de cristal esmerilado sobre tu propio fondo de pantalla, pensada tanto para portátiles Linux (incluyendo equipos con doble gráfica) como para ordenadores de sobremesa.
-
-- **Portada a pantalla completa:** tu galería local de fondos ocupa toda la ventana de borde a borde, con tarjetas flotantes de cristal esmerilado legibles incluso sobre imágenes claras.
-- **Widgets arrastrables y escalables:** activa **Editar portada** para mostrar u ocultar tarjetas (`CPU`, `GPU`, `Ventiladores`, `Sistema`, `Control CPU`, `Reloj`), recolocarlas libremente con guías magnéticas de simetría y ajustar el tamaño de cada una sin perder sus posiciones al cambiar de resolución.
-- **Control directo sin salir de Portada:**
-  - **CPU desplegable:** consumo, temperatura y acceso directo a `Silencio 50%`, `Equilibrado 90%`, `Turbo 100%` y `Modo Turbo`.
-  - **GPU desplegable:** telemetría unificada para gráfica dedicada e integrada (VRAM, consumo, frecuencias y estado), respetando el reposo profundo `D3cold` en portátiles híbridos y adaptándose limpiamente a equipos con una sola GPU.
-  - **Ventiladores interactivos:** lectura RPM en vivo y cambio inmediato entre `Auto`, `Brisa`, `Turbo` y `Manual` con deslizador en la propia tarjeta.
-  - **Barra inferior con perfiles rápidos:** perfiles de energía, límite de batería al 80%, `Max Fan`, menú flotante de **Perfiles rápidos** editables y botón de grabación.
-- **Modo Píldora flotante:** cápsula translúcida siempre visible con CPU, GPU, RPM, cambio de perfil y control de grabación en un clic.
-- **Ajustes en 4 secciones:**
-  - **Salud del PC:** escaneo real en vivo de batería, almacenamiento SSD/NVMe, estado térmico y procesos en GPU dedicada.
-  - **Apariencia:** modo `Adaptativo`, `Oscuro` o `Claro`, galería local de fondos y opciones esenciales de inicio y bandeja del sistema.
-  - **Componentes:** activación y actualización en 1 clic de permisos del sistema, controlador de ventiladores y grabación de pantalla sin reiniciar la app.
-  - **Actualizaciones:** comprobación directa frente a GitHub Releases.
+- **Thermal-Safe Fan Engine & Custom Curves**
+  - Direct `Auto`, `Curve`, `Manual`, and `Max Fan` control with a smooth interactive curve editor and safe 10-second live speed preview.
+  - Built-in thermal safety guarantees: `fan-auto` with `coretemp` hysteresis, hardware `0,0` stall protection on `ANV15` / `nitro_v4`, `km-thermal-watchdog`, and automatic emergency fan floors (`≥85 °C` / `≥92 °C`) enforced in the backend and helper.
+- **Universal Linux Hardware Backends**
+  - Auto-detects and adapts cleanly to laptops and desktops: `linuwu_sense` (Acer Predator/Nitro), `asusctl` (ASUS ROG/TUF), `thinkpad_acpi` (ThinkPad), `dell-smm-hwmon` (Dell), generic `hwmon` PWM controllers, Intel/AMD CPU limits, and kernel 80% battery charge thresholds.
+  - Privileged writes go through a minimal audited Polkit helper (`klementine-helper`)—the UI never runs as `root`.
+- **0%-Idle-CPU Static Liquid Glass UI**
+  - Edge-to-edge local wallpaper canvas with adaptive smoked/crystal/matte cards, **zero live CSS `backdrop-filter: blur`** and **zero infinite 60 FPS animations**, keeping WebKitGTK idle CPU under 1–3% (and 0% when minimized to tray).
+  - Drag, resize, and toggle desktop widgets: **CPU**, **GPU** (respects hybrid `D3cold` sleep), **Fans**, **System**, **Clock**, **Music** (MPRIS), **Audio** (PipeWire/PulseAudio sink & volume), and **Open apps**.
+  - **Clean background (`Z`)** mode and compact floating **Pill mode**.
+- **Smart System Tray & Automation**
+  - Dynamic tray tooltip with live temperatures and active profile, instant profile switching, 1-click clip saving, and optional autostart minimized.
+  - **Automatic power saving on unplug** (AC/Battery switching) and **per-app automatic profiles** that apply your chosen preset when a game or app launches.
+- **Passive Background Instant Replay (`30 s · 3 min · 5 min`)**
+  - Powered by `gpu-screen-recorder`, keeps recent moments in memory without filling your disk.
+  - Starts silently when enabled, automatically yields during full screen recordings and resumes afterward, and exposes a clean 1-click **Save clip (`30 s` / `3 min` / `5 min`)** button from the dock, Pill mode, and system tray.
+- **Native Bilingual UI (`EN / ES`)**
+  - Auto-detects your system locale (`LANG` / `LC_ALL`) with instant live switching in **Settings → General**, including the system tray menu.
 
 ---
 
-## Instalación
+## Installation
 
-### Universal en 1 paso (AppImage)
+### Quick install (AppImage — all distros)
 
-Compatible con Arch Linux, CachyOS, Fedora, openSUSE, Ubuntu y la mayoría de distribuciones x86_64. Instala la última versión en `$HOME/.local/bin/Klementine.AppImage`, extrae el icono y crea el acceso en tu menú de aplicaciones:
+Installs the latest release to `$HOME/.local/bin/Klementine.AppImage`, extracts the icon, and adds a desktop launcher:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/giomarhuacho150/klementine/master/scripts/install.sh | bash
 ```
 
-<details>
-<summary><strong>Debian, Ubuntu y Linux Mint (.deb)</strong></summary>
-<br />
+### Debian, Ubuntu & derivatives (`.deb`)
 
-Descarga `Klementine_1.2.0_amd64.deb` desde [GitHub Releases](https://github.com/giomarhuacho150/klementine/releases/latest) e instálalo:
+Download `Klementine_1.3.0_amd64.deb` from [GitHub Releases](https://github.com/giomarhuacho150/klementine/releases/latest) and install it (includes the Polkit helper and rules):
 
 ```bash
-sudo apt install ./Klementine_1.2.0_amd64.deb
+sudo apt install ./Klementine_1.3.0_amd64.deb
 ```
 
-</details>
+### Arch Linux, CachyOS & derivatives (AUR)
 
-<details>
-<summary><strong>AppImage manual (sin script)</strong></summary>
-<br />
-
-Descarga `Klementine_1.2.0_amd64.AppImage` desde [GitHub Releases](https://github.com/giomarhuacho150/klementine/releases/latest), dale permisos de ejecución y ábrelo:
+Once published to the AUR, install with your favorite helper:
 
 ```bash
-chmod +x Klementine_1.2.0_amd64.AppImage
-./Klementine_1.2.0_amd64.AppImage
+paru -S klementine-bin
+# or
+yay -S klementine-bin
 ```
 
-Si utilizas Gear Lever, puedes arrastrar el `.AppImage` directamente para integrarlo en tu escritorio.
+> Packaging maintainers can use [`packaging/aur/PKGBUILD.template`](packaging/aur/PKGBUILD.template) to generate the `klementine-bin` PKGBUILD for each release.
 
-</details>
+### Manual AppImage
+
+Download `Klementine_1.3.0_amd64.AppImage` from [GitHub Releases](https://github.com/giomarhuacho150/klementine/releases/latest):
+
+```bash
+chmod +x Klementine_1.3.0_amd64.AppImage
+./Klementine_1.3.0_amd64.AppImage
+```
 
 ---
 
-## Módulos y compatibilidad
+## Thermal Safety
 
-Klementine funciona de serie en cualquier equipo Linux (sobremesa o portátil, Wayland o X11) para telemetría en vivo, diagnóstico de salud, personalización de portada y bandeja del sistema.
+Hardware fan control on Linux laptops is serious business. Klementine enforces multiple independent safety layers:
 
-Si el equipo no dispone de controlador de ventiladores o gráfica dedicada, la interfaz se adapta automáticamente sin errores ni controles rotos. Los módulos opcionales se activan desde **Ajustes → Componentes** con diálogo gráfico de contraseña:
-
-| Módulo | Función | Activación |
-| :--- | :--- | :--- |
-| **Permisos del sistema** (`klementine-helper` + Polkit) | Aplica perfiles de energía, límites de CPU y ventiladores sin ejecutar la interfaz como `root`, con detección automática de actualizaciones del asistente. | 1 clic en *Ajustes → Componentes* |
-| **Controlador de ventiladores** (`linuwu_sense`) | Control manual de curvas de ventilador y límite de carga de batería al 80% en portátiles con soporte de kernel. | 1 clic en *Ajustes → Componentes* |
-| **Grabación de pantalla** (`gpu-screen-recorder` + `ffmpeg`) | Captura acelerada por hardware en MP4 compatible (`h264`, `yuv420p`) con pausa, audio del sistema o micrófono y acceso rápido a grabaciones. | 1 clic en *Ajustes → Componentes* |
+1. **No zero-RPM traps:** Commands that write `0,0` fan targets on `ANV15` / `nitro_v4` (`linuwu_sense`) are explicitly blocked in both the Rust arbiter and `klementine-helper`.
+2. **Hysteresis-driven `fan-auto`:** Uses real `coretemp` package readings with thermal hysteresis to avoid oscillation.
+3. **Hard emergency floors:** If CPU temperature reaches `≥85 °C` or `≥92 °C`, Klementine automatically overrides custom or low manual speeds with safe minimum airflow floors.
+4. **Watchdog fail-safe (`km-thermal-watchdog`):** If the UI crashes or exits unexpectedly while a manual/curve override is active, hardware fan control automatically returns to safe thermal management.
 
 ---
 
-## Compilar desde el código fuente
+## Help Add Your Laptop
 
-Requisitos: Rust estable, Node.js 20+, `pnpm` y dependencias de sistema de [Tauri v2 para Linux](https://v2.tauri.app/start/prerequisites/).
+Want full fan, power profile, or battery charge-limit support for your laptop model?
+
+1. Open **Settings → My device**.
+2. Click **Help add my laptop**.
+3. Klementine collects a **privacy-sanitized hardware report** (model name, kernel modules, `hwmon` / `platform_profile` / battery sysfs capabilities—zero personal files, usernames, or serial numbers).
+4. Review the exact text in the built-in modal and press **Send** in 1 click (or **Copy text** to open a GitHub issue).
+
+---
+
+## Build from Source
+
+Requires stable Rust, Node.js 20+, `pnpm`, and the [Tauri v2 Linux prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
-git clone https://github.com/giomarhuacho150/klementine.git
-cd klementine
 pnpm install
-
-# Desarrollo
-pnpm tauri dev
-
-# Verificación de frontend y tests de Rust
-pnpm build
-cargo test --manifest-path src-tauri/Cargo.toml
-
-# Empaquetar instaladores para Linux (.deb y .AppImage)
-NO_STRIP=true pnpm tauri build --bundles deb,appimage
+pnpm tauri build
 ```
 
 ---
 
-<div align="center">
-  Distribuido bajo licencia <a href="LICENSE">MIT</a> · Otros proyectos: <a href="https://github.com/giomarhuacho150/Clementine">Clementine</a>
-</div>
+## Credits & License
+
+- **Default wallpaper artwork:** **Red velvet bunny**
+- **License:** [MIT](LICENSE)

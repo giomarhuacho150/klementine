@@ -1,11 +1,16 @@
+use crate::hardware::{
+    detect_fan_backend, has_system_battery, is_battery_limit_supported, FanBackendKind,
+};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 use sysinfo::System;
 
 const HELPER_PATH: &str = "/usr/local/bin/klementine-helper";
@@ -27,7 +32,10 @@ pub enum HardwareBackend {
 pub struct BackendCapabilities {
     pub fan_control: bool,
     pub fan_sensors: bool,
+    pub fan_backend: FanBackendKind,
     pub battery_limiter: bool,
+    pub battery_limit_supported: bool,
+    pub has_battery: bool,
     pub cpu_epp: bool,
     pub rapl_power: bool,
 }
@@ -81,6 +89,7 @@ pub struct SystemDiagnostics {
 pub struct SystemProfile {
     pub app_version: String,
     pub distro_name: String,
+    pub desktop_env: String,
     pub kernel_version: String,
     pub vendor: String,
     pub model_name: String,
@@ -136,6 +145,59 @@ pub fn read_kernel_version() -> String {
     read_trimmed("/proc/sys/kernel/osrelease")
         .or_else(System::kernel_version)
         .unwrap_or_else(|| "Linux".to_string())
+}
+
+pub fn read_desktop_env() -> String {
+    let raw_de = std::env::var("XDG_CURRENT_DESKTOP")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            std::env::var("DESKTOP_SESSION")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+        });
+
+    let de_label = raw_de.map(|raw| {
+        let first = raw
+            .split(':')
+            .map(str::trim)
+            .find(|part| !part.is_empty())
+            .unwrap_or(&raw);
+        let lower = first.to_ascii_lowercase();
+        if lower.contains("kde") || lower.contains("plasma") {
+            "KDE".to_string()
+        } else if lower.contains("gnome") {
+            "GNOME".to_string()
+        } else if lower.contains("hyprland") {
+            "Hyprland".to_string()
+        } else if lower.contains("sway") {
+            "Sway".to_string()
+        } else if lower.contains("xfce") {
+            "Xfce".to_string()
+        } else if lower.contains("cinnamon") {
+            "Cinnamon".to_string()
+        } else if lower.contains("cosmic") {
+            "COSMIC".to_string()
+        } else {
+            first.to_string()
+        }
+    });
+
+    let session_label = std::env::var("XDG_SESSION_TYPE")
+        .ok()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .and_then(|s| match s.as_str() {
+            "wayland" => Some("Wayland"),
+            "x11" => Some("X11"),
+            _ => None,
+        });
+
+    match (de_label, session_label) {
+        (Some(de), Some(sess)) => format!("{de} {sess}"),
+        (Some(de), None) => de,
+        (None, Some(sess)) => sess.to_string(),
+        (None, None) => "Escritorio Linux".to_string(),
+    }
 }
 
 pub fn read_dmi_identity() -> (String, String, String) {
@@ -207,16 +269,92 @@ pub fn read_cpu_model_name() -> String {
     "Procesador x86_64".to_string()
 }
 
+fn run_command_stdout_with_timeout(
+    program: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Option<String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout_pipe = child.stdout.take()?;
+    let reader = thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout_pipe.read_to_end(&mut buf);
+        buf
+    });
+
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let bytes = reader.join().ok()?;
+                return status
+                    .success()
+                    .then(|| String::from_utf8_lossy(&bytes).into_owned());
+            }
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = reader.join();
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(12));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return None;
+            }
+        }
+    }
+}
+
+fn run_command_exit_code_with_timeout(
+    program: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Option<i32> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.code(),
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(12));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
 fn read_lspci_gpu_names() -> HashMap<String, String> {
     let mut map = HashMap::new();
-    let Ok(output) = Command::new("lspci").output() else {
+    let Some(text) = run_command_stdout_with_timeout("lspci", &[], Duration::from_secs(3)) else {
         return map;
     };
-    if !output.status.success() {
-        return map;
-    }
-
-    let text = String::from_utf8_lossy(&output.stdout);
     for line in text.lines() {
         // Example: "00:02.0 VGA compatible controller: Vendor Device [Integrated Graphics] (rev 04)"
         let Some((slot, rest)) = line.split_once(' ') else {
@@ -394,9 +532,12 @@ pub fn detect_backend_and_capabilities() -> (HardwareBackend, BackendCapabilitie
         HardwareBackend::Universal
     };
 
-    let fan_control = linuwu_dir.is_some_and(|d| d.join("fan_speed").exists());
+    let (fan_backend, fan_control_writable) = detect_fan_backend();
+    let fan_control = linuwu_dir.is_some_and(|d| d.join("fan_speed").exists()) || fan_control_writable;
     let fan_sensors = has_any_hwmon_fan_sensor(Path::new("/sys/class/hwmon"));
-    let battery_limiter = linuwu_dir.is_some_and(|d| d.join("battery_limiter").exists());
+    let has_battery = has_system_battery();
+    let battery_limit_supported = has_battery && is_battery_limit_supported();
+    let battery_limiter = battery_limit_supported;
     let cpu_epp = Path::new("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference")
         .exists()
         || Path::new("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").exists();
@@ -407,7 +548,10 @@ pub fn detect_backend_and_capabilities() -> (HardwareBackend, BackendCapabilitie
         BackendCapabilities {
             fan_control,
             fan_sensors,
+            fan_backend,
             battery_limiter,
+            battery_limit_supported,
+            has_battery,
             cpu_epp,
             rapl_power,
         },
@@ -416,6 +560,7 @@ pub fn detect_backend_and_capabilities() -> (HardwareBackend, BackendCapabilitie
 
 pub fn collect_system_profile() -> SystemProfile {
     let distro_name = read_distro_name();
+    let desktop_env = read_desktop_env();
     let kernel_version = read_kernel_version();
     let (vendor, model_name, board_name) = read_dmi_identity();
     let cpu_model = read_cpu_model_name();
@@ -430,6 +575,7 @@ pub fn collect_system_profile() -> SystemProfile {
     SystemProfile {
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         distro_name,
+        desktop_env,
         kernel_version,
         vendor,
         model_name,
@@ -536,14 +682,11 @@ pub fn collect_permissions_diagnostic() -> PermissionsDiagnostic {
     let policy_installed = Path::new(POLKIT_POLICY_PATH).is_file();
 
     let pid_arg = std::process::id().to_string();
-    let pkcheck_code = Command::new("pkcheck")
-        .args(["--action-id", POLKIT_ACTION_ID, "--process", &pid_arg])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .ok()
-        .and_then(|s| s.code());
+    let pkcheck_code = run_command_exit_code_with_timeout(
+        "pkcheck",
+        &["--action-id", POLKIT_ACTION_ID, "--process", &pid_arg],
+        Duration::from_secs(3),
+    );
 
     let (polkit_rule_status, polkit_summary) = match pkcheck_code {
         Some(0) => (
@@ -650,45 +793,49 @@ pub async fn get_system_diagnostics() -> Result<SystemDiagnostics, String> {
 }
 
 #[tauri::command]
-pub fn open_external_url(url: String) -> Result<(), String> {
+pub async fn open_external_url(url: String) -> Result<(), String> {
     let valid_url = validate_external_url(&url)?.to_string();
 
-    #[cfg(target_os = "linux")]
-    {
-        let candidates: &[(&str, &[&str])] = &[
-            ("xdg-open", &[]),
-            ("kde-open", &[]),
-            ("gio", &["open"]),
-        ];
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "linux")]
+        {
+            let candidates: &[(&str, &[&str])] = &[
+                ("xdg-open", &[]),
+                ("kde-open", &[]),
+                ("gio", &["open"]),
+            ];
 
-        let mut last_err: Option<String> = None;
-        for (bin, prefix_args) in candidates {
-            let mut cmd = Command::new(bin);
-            cmd.args(*prefix_args)
-                .arg(&valid_url)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
+            let mut last_err: Option<String> = None;
+            for (bin, prefix_args) in candidates {
+                let mut cmd = Command::new(bin);
+                cmd.args(*prefix_args)
+                    .arg(&valid_url)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
 
-            match cmd.spawn() {
-                Ok(_) => return Ok(()),
-                Err(e) => {
-                    last_err = Some(format!("{bin}: {e}"));
+                match cmd.spawn() {
+                    Ok(_) => return Ok(()),
+                    Err(e) => {
+                        last_err = Some(format!("{bin}: {e}"));
+                    }
                 }
             }
+
+            Err(format!(
+                "No se pudo abrir el navegador del sistema ({}).",
+                last_err.unwrap_or_else(|| "sin launcher disponible".to_string())
+            ))
         }
 
-        return Err(format!(
-            "No se pudo abrir el navegador del sistema ({}).",
-            last_err.unwrap_or_else(|| "sin launcher disponible".to_string())
-        ));
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = valid_url;
-        Err("Apertura externa no soportada en esta plataforma.".to_string())
-    }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = valid_url;
+            Err("Apertura externa no soportada en esta plataforma.".to_string())
+        }
+    })
+    .await
+    .map_err(|e| format!("Error abriendo enlace externo: {e}"))?
 }
 
 #[cfg(test)]

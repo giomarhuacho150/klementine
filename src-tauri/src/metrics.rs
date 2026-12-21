@@ -8,7 +8,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Components, Disks, System};
@@ -101,6 +101,66 @@ impl ProcessTracker {
             })
             .collect()
     }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct SessionTempPeaks {
+    pub cpu_peak_temp_c: Option<f32>,
+    pub gpu_peak_temp_c: Option<f32>,
+}
+
+impl SessionTempPeaks {
+    pub fn record_cpu(&mut self, temp_c: f32) {
+        if !temp_c.is_finite() || temp_c <= 0.0 || temp_c > 130.0 {
+            return;
+        }
+        self.cpu_peak_temp_c = Some(match self.cpu_peak_temp_c {
+            Some(prev) => prev.max(temp_c),
+            None => temp_c,
+        });
+    }
+
+    pub fn record_gpu(&mut self, temp_c: f32, dgpu_suspended: bool) {
+        if dgpu_suspended || !temp_c.is_finite() || temp_c <= 0.0 || temp_c > 130.0 {
+            return;
+        }
+        self.gpu_peak_temp_c = Some(match self.gpu_peak_temp_c {
+            Some(prev) => prev.max(temp_c),
+            None => temp_c,
+        });
+    }
+
+    pub fn reset(&mut self) {
+        self.cpu_peak_temp_c = None;
+        self.gpu_peak_temp_c = None;
+    }
+}
+
+pub fn shared_session_temp_peaks() -> &'static Mutex<SessionTempPeaks> {
+    static PEAKS: OnceLock<Mutex<SessionTempPeaks>> = OnceLock::new();
+    PEAKS.get_or_init(|| Mutex::new(SessionTempPeaks::default()))
+}
+
+pub fn record_session_temp_sample(
+    cpu_temp_c: f32,
+    gpu_temp_c: f32,
+    dgpu_suspended: bool,
+) -> (Option<f32>, Option<f32>) {
+    let mut guard = shared_session_temp_peaks()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.record_cpu(cpu_temp_c);
+    guard.record_gpu(gpu_temp_c, dgpu_suspended);
+    (guard.cpu_peak_temp_c, guard.gpu_peak_temp_c)
+}
+
+#[tauri::command]
+pub async fn reset_session_temp_peaks() -> Result<(), String> {
+    let mut guard = shared_session_temp_peaks()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.reset();
+    Ok(())
 }
 
 pub struct MetricsState {
@@ -246,16 +306,26 @@ pub struct SystemMetrics {
     pub board_name: String,
     pub cpu_usage: f32,
     pub cpu_temp_c: f32,
+    pub cpu_peak_temp_c: Option<f32>,
     pub cpu_freq_ghz: f32,
     pub gpu_usage: f32,
     pub gpu_temp_c: f32,
+    pub gpu_peak_temp_c: Option<f32>,
     pub gpu_power_w: f32,
     pub total_power_w: f32,
     pub dgpu_suspended: bool,
     pub ram_used_gb: f32,
     pub ram_total_gb: f32,
+    pub ram_available_gb: f32,
+    pub ram_cached_gb: f32,
     pub ssd_usage_percent: u8,
+    pub ssd_used_gb: f32,
+    pub ssd_total_gb: f32,
+    pub disk_free_gb: f32,
+    pub disk_total_gb: f32,
     pub battery_percent: u8,
+    pub has_battery: bool,
+    pub battery_limit_supported: bool,
     pub battery_health_pct: Option<u8>,
     pub battery_cycles: Option<u32>,
     pub battery_status: Option<String>,
@@ -1495,7 +1565,22 @@ pub(crate) fn read_fans_rpm(prefer_acer_linuwu: bool) -> Vec<u32> {
     read_fans_rpm_from_hwmon_root(Path::new("/sys/class/hwmon"), prefer_acer_linuwu)
 }
 
-fn read_ssd_usage_percent() -> u8 {
+fn compute_disk_usage_gb(total_bytes: u64, available_bytes: u64) -> (u8, f32, f32, f32) {
+    if total_bytes == 0 {
+        return (0, 0.0, 0.0, 0.0);
+    }
+    let clamped_avail = available_bytes.min(total_bytes);
+    let used = total_bytes.saturating_sub(clamped_avail);
+    let pct = ((used as f64 / total_bytes as f64) * 100.0)
+        .round()
+        .clamp(0.0, 100.0) as u8;
+    let used_gb = ((used as f64 / 1_073_741_824.0) * 10.0).round() as f32 / 10.0;
+    let free_gb = ((clamped_avail as f64 / 1_073_741_824.0) * 10.0).round() as f32 / 10.0;
+    let total_gb = ((total_bytes as f64 / 1_073_741_824.0) * 10.0).round() as f32 / 10.0;
+    (pct, used_gb, free_gb, total_gb)
+}
+
+fn read_root_disk_usage() -> (u8, f32, f32, f32) {
     let disks = Disks::new_with_refreshed_list();
     let root_disk = disks
         .list()
@@ -1504,23 +1589,17 @@ fn read_ssd_usage_percent() -> u8 {
         .or_else(|| disks.list().iter().find(|d| d.total_space() > 0));
 
     let Some(disk) = root_disk else {
-        return 0;
+        return (0, 0.0, 0.0, 0.0);
     };
 
-    let total = disk.total_space();
-    if total == 0 {
-        return 0;
-    }
-    let used = total.saturating_sub(disk.available_space());
-    let pct = ((used as f64 / total as f64) * 100.0).round();
-    pct.clamp(0.0, 100.0) as u8
+    compute_disk_usage_gb(disk.total_space(), disk.available_space())
 }
 
 #[tauri::command]
 pub async fn get_system_metrics(
     state: tauri::State<'_, MetricsState>,
 ) -> Result<SystemMetrics, String> {
-    let (cpu_usage, core_usages, ram_used_gb, ram_total_gb) = {
+    let (cpu_usage, core_usages, ram_used_gb, ram_total_gb, ram_available_gb, ram_cached_gb) = {
         let mut sys = state
             .system
             .lock()
@@ -1532,7 +1611,11 @@ pub async fn get_system_metrics(
         let per_core: Vec<f32> = sys.cpus().iter().map(|c| c.cpu_usage()).collect();
         let used_gb = (sys.used_memory() as f64 / 1_073_741_824.0) as f32;
         let total_gb = (sys.total_memory() as f64 / 1_073_741_824.0) as f32;
-        (cpu, per_core, used_gb, total_gb)
+        let avail_bytes = sys.available_memory();
+        let free_bytes = sys.free_memory();
+        let avail_gb = (avail_bytes as f64 / 1_073_741_824.0) as f32;
+        let cached_gb = (avail_bytes.saturating_sub(free_bytes) as f64 / 1_073_741_824.0) as f32;
+        (cpu, per_core, used_gb, total_gb, avail_gb, cached_gb)
     };
 
     let package_power_w = sample_rapl_watts(&state.rapl);
@@ -1566,12 +1649,15 @@ pub async fn get_system_metrics(
                 d.power_w,
                 d.power_state == "suspended",
             ),
-            None => (0.0, 0.0, 0.0, false),
+            None => (0.0, 0.0, 0.0, true),
         };
+
+        let (cpu_peak_temp_c, gpu_peak_temp_c) =
+            record_session_temp_sample(cpu_temp_c, gpu_temp_c, dgpu_suspended);
 
         let total_power_w = package_power_w.unwrap_or(0.0) + gpu_power_w;
 
-        let ssd_usage_percent = read_ssd_usage_percent();
+        let (ssd_usage_percent, ssd_used_gb, disk_free_gb, ssd_total_gb) = read_root_disk_usage();
         let battery = read_battery_info();
         let uptime_secs = read_uptime_secs();
         let hardware = read_hardware_state();
@@ -1608,16 +1694,26 @@ pub async fn get_system_metrics(
             board_name: cached_profile.board_name,
             cpu_usage,
             cpu_temp_c,
+            cpu_peak_temp_c,
             cpu_freq_ghz: current_freq_ghz,
             gpu_usage,
             gpu_temp_c,
+            gpu_peak_temp_c,
             gpu_power_w,
             total_power_w,
             dgpu_suspended,
             ram_used_gb,
             ram_total_gb,
+            ram_available_gb,
+            ram_cached_gb,
             ssd_usage_percent,
+            ssd_used_gb,
+            ssd_total_gb,
+            disk_free_gb,
+            disk_total_gb: ssd_total_gb,
             battery_percent: battery.percent,
+            has_battery: hardware.has_battery,
+            battery_limit_supported: hardware.battery_limit_supported,
             battery_health_pct: battery.health_pct,
             battery_cycles: battery.cycles,
             battery_status: battery.status,
@@ -1817,6 +1913,26 @@ badline
     }
 
     #[test]
+    fn computes_real_disk_free_and_total_gb() {
+        let gib: u64 = 1_073_741_824;
+        let (pct, used, free, total) = compute_disk_usage_gb(500 * gib, 175 * gib);
+        assert_eq!(pct, 65);
+        assert!((used - 325.0).abs() < 0.1);
+        assert!((free - 175.0).abs() < 0.1);
+        assert!((total - 500.0).abs() < 0.1);
+
+        // Zero-byte guard
+        assert_eq!(compute_disk_usage_gb(0, 0), (0, 0.0, 0.0, 0.0));
+
+        // Clamps available <= total
+        let (pct2, used2, free2, total2) = compute_disk_usage_gb(100 * gib, 120 * gib);
+        assert_eq!(pct2, 0);
+        assert!((used2 - 0.0).abs() < 0.1);
+        assert!((free2 - 100.0).abs() < 0.1);
+        assert!((total2 - 100.0).abs() < 0.1);
+    }
+
+    #[test]
     fn resolves_truncated_gpu_process_name_from_cmdline() {
         let cmdline = b"/usr/lib/webkit2gtk-4.1/WebKitWebProcess\0--type=renderer\0";
         assert_eq!(
@@ -1836,5 +1952,38 @@ badline
             resolve_gpu_process_name_from_cmdline("my_custom_worker", Some(cmdline_py)),
             "my_custom_worker"
         );
+    }
+
+    #[test]
+    fn tracks_and_resets_session_temperature_peaks_safely() {
+        let mut peaks = SessionTempPeaks::default();
+        assert_eq!(peaks.cpu_peak_temp_c, None);
+        assert_eq!(peaks.gpu_peak_temp_c, None);
+
+        // Ignora lecturas inválidas o 0 °C y dGPU dormida
+        peaks.record_cpu(0.0);
+        peaks.record_cpu(f32::NAN);
+        peaks.record_cpu(-5.0);
+        peaks.record_gpu(62.0, true);
+        peaks.record_gpu(0.0, false);
+        assert_eq!(peaks.cpu_peak_temp_c, None);
+        assert_eq!(peaks.gpu_peak_temp_c, None);
+
+        // Registra picos máximos crecientes
+        peaks.record_cpu(54.0);
+        peaks.record_cpu(79.5);
+        peaks.record_cpu(61.0);
+        assert_eq!(peaks.cpu_peak_temp_c, Some(79.5));
+
+        peaks.record_gpu(58.0, false);
+        peaks.record_gpu(73.0, false);
+        peaks.record_gpu(88.0, true); // dormida -> ignorada
+        peaks.record_gpu(64.0, false);
+        assert_eq!(peaks.gpu_peak_temp_c, Some(73.0));
+
+        // Reinicio limpio
+        peaks.reset();
+        assert_eq!(peaks.cpu_peak_temp_c, None);
+        assert_eq!(peaks.gpu_peak_temp_c, None);
     }
 }

@@ -1,8 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
 
 const HELPER_PATH: &str = "/usr/local/bin/klementine-helper";
 const POLKIT_POLICY_PATH: &str = "/usr/share/polkit-1/actions/org.cachyos.klementine.policy";
@@ -58,9 +62,22 @@ impl PowerModeId {
 #[serde(rename_all = "lowercase")]
 pub enum FanModeId {
     Auto,
+    Curve,
     Breeze,
     Turbo,
+    Max,
     Manual,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FanBackendKind {
+    LinuwuSense,
+    AsusCtl,
+    ThinkPadAcpi,
+    DellSmmHwmon,
+    GenericHwmonPwm,
+    ReadOnly,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,19 +104,24 @@ impl CpuLimitMode {
 #[serde(rename_all = "camelCase")]
 pub struct HardwareState {
     pub battery_limiter: bool,
+    pub battery_limit_supported: bool,
+    pub has_battery: bool,
     pub max_fan: bool,
     pub fan_mode: FanModeId,
     pub fan_speed_pct: [u8; 2],
+    pub fan_backend: FanBackendKind,
+    pub fan_control_writable: bool,
     pub power_mode: PowerModeId,
     pub cpu_epp: String,
     pub cpu_max_perf_pct: u8,
     pub cpu_limit_mode: CpuLimitMode,
+    pub cpu_turbo_enabled: bool,
     pub nitro_sense_available: bool,
     pub helper_installed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FanMarkerKind {
+pub(crate) enum FanMarkerKind {
     Auto([u8; 2]),
     Manual([u8; 2]),
     Watchdog([u8; 2]),
@@ -350,15 +372,30 @@ fn read_active_fan_marker() -> Option<FanMarkerKind> {
         .or_else(get_local_fan_marker)
 }
 
+pub fn read_current_auto_marker_pct() -> Option<u8> {
+    match read_active_fan_marker() {
+        Some(FanMarkerKind::Auto([cpu, _])) if cpu > 0 => Some(cpu),
+        _ => None,
+    }
+}
+
+fn hardware_write_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
+#[cfg(test)]
 fn classify_fan_mode(pct: [u8; 2]) -> FanModeId {
     match pct {
         [0, 0] => FanModeId::Auto,
-        [50, 50] => FanModeId::Breeze,
-        [100, 100] => FanModeId::Turbo,
+        [50, 50] | [55, 55] => FanModeId::Breeze,
+        [85, 85] => FanModeId::Turbo,
+        [100, 100] => FanModeId::Max,
         _ => FanModeId::Manual,
     }
 }
 
+#[cfg(test)]
 fn resolve_logical_fan_state(
     raw_sysfs_pct: [u8; 2],
     marker: Option<FanMarkerKind>,
@@ -371,6 +408,174 @@ fn resolve_logical_fan_state(
     let max_fan = raw_sysfs_pct == [100, 100];
     let mode = classify_fan_mode(raw_sysfs_pct);
     (mode, raw_sysfs_pct, max_fan)
+}
+
+fn is_path_writable(path: &Path) -> bool {
+    fs::OpenOptions::new().write(true).open(path).is_ok()
+}
+
+fn command_in_path(bin: &str) -> bool {
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(bin);
+        if candidate.is_file() {
+            return true;
+        }
+    }
+    false
+}
+
+fn find_writable_hwmon_pwm_nodes(driver_filter: Option<&str>) -> Vec<(PathBuf, Option<PathBuf>)> {
+    let Ok(entries) = fs::read_dir("/sys/class/hwmon") else {
+        return Vec::new();
+    };
+    let mut nodes = Vec::new();
+
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        if let Some(filter) = driver_filter {
+            let Some(name) = read_trimmed(dir.join("name")) else {
+                continue;
+            };
+            if !name.eq_ignore_ascii_case(filter) {
+                continue;
+            }
+        }
+        let Ok(files) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for f in files.flatten() {
+            let fname = f.file_name().to_string_lossy().into_owned();
+            if fname.starts_with("pwm")
+                && fname.len() > 3
+                && fname[3..].bytes().all(|b| b.is_ascii_digit())
+            {
+                let pwm_path = f.path();
+                if is_path_writable(&pwm_path) {
+                    let enable_path = dir.join(format!("{fname}_enable"));
+                    let opt_enable = enable_path.exists().then_some(enable_path);
+                    nodes.push((pwm_path, opt_enable));
+                }
+            }
+        }
+    }
+    nodes.sort_by(|a, b| a.0.cmp(&b.0));
+    nodes
+}
+
+/// Detección priorizada de backend de ventiladores:
+/// 1) `linuwu_sense` nativo (Acer Nitro / Predator) — prioridad absoluta, sin interferencias.
+/// 2) Solo si `linuwu_sense` está ausente: `asusctl` / `thinkpad_acpi` / `dell-smm-hwmon` / `hwmon` PWM / solo lectura.
+pub fn detect_fan_backend() -> (FanBackendKind, bool) {
+    if let Some(acer_dir) = resolve_acer_sense_dir() {
+        let writable = acer_dir.join("fan_speed").exists() && Path::new(HELPER_PATH).is_file();
+        return (FanBackendKind::LinuwuSense, writable);
+    }
+
+    if Path::new("/sys/devices/platform/asus-nb-wmi").is_dir() && command_in_path("asusctl") {
+        return (FanBackendKind::AsusCtl, true);
+    }
+
+    if Path::new("/proc/acpi/ibm/fan").exists() && is_path_writable(Path::new("/proc/acpi/ibm/fan"))
+    {
+        return (FanBackendKind::ThinkPadAcpi, true);
+    }
+    if !find_writable_hwmon_pwm_nodes(Some("thinkpad")).is_empty() {
+        return (FanBackendKind::ThinkPadAcpi, true);
+    }
+
+    if !find_writable_hwmon_pwm_nodes(Some("dell_smm")).is_empty() {
+        return (FanBackendKind::DellSmmHwmon, true);
+    }
+
+    if !find_writable_hwmon_pwm_nodes(None).is_empty() {
+        return (FanBackendKind::GenericHwmonPwm, true);
+    }
+
+    (FanBackendKind::ReadOnly, false)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BatteryLimitBackend {
+    LinuwuSense(PathBuf),
+    ChargeControlEndThreshold(PathBuf),
+    IdeapadConservationMode(PathBuf),
+    None,
+}
+
+pub fn has_system_battery() -> bool {
+    let Ok(entries) = fs::read_dir("/sys/class/power_supply") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("BAT") && entry.path().join("capacity").exists() {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn detect_battery_limit_backend() -> BatteryLimitBackend {
+    // 1. Prioridad intacta para Acer linuwu_sense
+    if let Some(acer_dir) = resolve_acer_sense_dir() {
+        let node = acer_dir.join("battery_limiter");
+        if node.exists() {
+            return BatteryLimitBackend::LinuwuSense(node);
+        }
+    }
+
+    // 2. Umbral estándar del kernel (/sys/class/power_supply/BAT*/charge_control_end_threshold)
+    if let Ok(entries) = fs::read_dir("/sys/class/power_supply") {
+        let mut bat_dirs: Vec<PathBuf> = entries
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.starts_with("BAT").then(|| e.path())
+            })
+            .collect();
+        bat_dirs.sort();
+        for dir in bat_dirs {
+            let threshold = dir.join("charge_control_end_threshold");
+            if threshold.exists() {
+                return BatteryLimitBackend::ChargeControlEndThreshold(threshold);
+            }
+        }
+    }
+
+    // 3. Lenovo IdeaPad conservation_mode
+    if let Ok(entries) = fs::read_dir("/sys/bus/platform/drivers/ideapad_acpi") {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("VPC") {
+                let node = entry.path().join("conservation_mode");
+                if node.exists() {
+                    return BatteryLimitBackend::IdeapadConservationMode(node);
+                }
+            }
+        }
+    }
+
+    BatteryLimitBackend::None
+}
+
+pub fn is_battery_limit_supported() -> bool {
+    !matches!(detect_battery_limit_backend(), BatteryLimitBackend::None)
+}
+
+fn read_battery_limiter_active() -> bool {
+    match detect_battery_limit_backend() {
+        BatteryLimitBackend::LinuwuSense(path) => read_trimmed(path).is_some_and(|v| v == "1"),
+        BatteryLimitBackend::ChargeControlEndThreshold(path) => read_trimmed(path)
+            .and_then(|v| v.parse::<u16>().ok())
+            .is_some_and(|v| (40..=85).contains(&v)),
+        BatteryLimitBackend::IdeapadConservationMode(path) => {
+            read_trimmed(path).is_some_and(|v| v == "1")
+        }
+        BatteryLimitBackend::None => false,
+    }
 }
 
 /// Detecta de forma determinista si escribir `0,0` en `fan_speed` apaga las turbinas (bug EC / WMI 0x410009 en Nitro V15/V16 / nitro_v4).
@@ -630,12 +835,14 @@ pub fn read_raw_sysfs_fan_pct() -> Option<[u8; 2]> {
 pub fn read_hardware_state() -> HardwareState {
     let acer_dir = resolve_acer_sense_dir();
     let nitro_sense_available = acer_dir.is_some();
-
-    let battery_limiter = acer_dir
-        .as_ref()
-        .and_then(|dir| read_trimmed(dir.join("battery_limiter")))
-        .map(|val| val == "1")
-        .unwrap_or(false);
+    let (fan_backend, fan_control_writable) = detect_fan_backend();
+    let has_battery = has_system_battery();
+    let battery_limit_supported = has_battery && is_battery_limit_supported();
+    let battery_limiter = if battery_limit_supported {
+        read_battery_limiter_active()
+    } else {
+        false
+    };
 
     let raw_fan_speed_pct = acer_dir
         .as_ref()
@@ -644,7 +851,11 @@ pub fn read_hardware_state() -> HardwareState {
         .unwrap_or([0, 0]);
 
     let marker = read_active_fan_marker();
-    let (fan_mode, fan_speed_pct, max_fan) = resolve_logical_fan_state(raw_fan_speed_pct, marker);
+    let (fan_mode, fan_speed_pct, max_fan) = crate::fan_arbiter::resolve_authoritative_fan_state(
+        raw_fan_speed_pct,
+        marker,
+        nitro_sense_available,
+    );
     let cpu_epp = read_cpu_epp();
     let (turbo_enabled, cpu_max_perf_pct) = read_cpu_turbo_and_perf_pct();
     let cpu_limit_mode = classify_cpu_limit_mode(cpu_max_perf_pct, turbo_enabled);
@@ -653,13 +864,18 @@ pub fn read_hardware_state() -> HardwareState {
 
     HardwareState {
         battery_limiter,
+        battery_limit_supported,
+        has_battery,
         max_fan,
         fan_mode,
         fan_speed_pct,
+        fan_backend,
+        fan_control_writable,
         power_mode,
         cpu_epp,
         cpu_max_perf_pct,
         cpu_limit_mode,
+        cpu_turbo_enabled: turbo_enabled,
         nitro_sense_available,
         helper_installed,
     }
@@ -672,22 +888,59 @@ fn run_privileged_helper(args: &[&str]) -> Result<(), String> {
         );
     }
 
-    let output = Command::new("pkexec")
+    let mut child = Command::new("pkexec")
         .arg(HELPER_PATH)
         .args(args)
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("No se pudo ejecutar pkexec: {e}"))?;
 
-    if output.status.success() {
+    let stderr_pipe = child.stderr.take();
+    let stderr_reader = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stderr_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let timeout = Duration::from_secs(45);
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = stderr_reader.join();
+                    return Err("Tiempo de espera agotado al ejecutar klementine-helper.".to_string());
+                }
+                thread::sleep(Duration::from_millis(15));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stderr_reader.join();
+                return Err(format!("Error esperando klementine-helper: {e}"));
+            }
+        }
+    };
+
+    let stderr_bytes = stderr_reader.join().unwrap_or_default();
+
+    if status.success() {
         return Ok(());
     }
 
-    let code = output.status.code().unwrap_or(-1);
+    let code = status.code().unwrap_or(-1);
     if code == 126 || code == 127 {
         return Err("Autorización Polkit cancelada o denegada.".to_string());
     }
 
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let stderr = String::from_utf8_lossy(&stderr_bytes).trim().to_string();
     if stderr.is_empty() {
         Err(format!("klementine-helper falló (código {code})."))
     } else {
@@ -769,15 +1022,218 @@ pub fn apply_manual_fans_blocking(cpu_pct: u8, gpu_pct: u8) -> Result<(), String
     Ok(())
 }
 
-fn record_watchdog_user_intent(target: SavedFanTarget) {
+pub(crate) fn record_watchdog_user_intent(target: SavedFanTarget) {
     if let Ok(mut wd) = shared_thermal_watchdog().lock() {
         wd.record_user_target(target);
+    }
+}
+
+fn run_cli_with_timeout(program: &str, args: &[&str], timeout: Duration) -> Result<(), String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("No se pudo ejecutar {program}: {e}"))?;
+
+    let stderr_pipe = child.stderr.take();
+    let stderr_reader = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stderr_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = stderr_reader.join();
+                    return Err(format!("Tiempo de espera agotado ejecutando {program}."));
+                }
+                thread::sleep(Duration::from_millis(15));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stderr_reader.join();
+                return Err(format!("Error ejecutando {program}: {e}"));
+            }
+        }
+    };
+
+    let stderr_bytes = stderr_reader.join().unwrap_or_default();
+    if status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&stderr_bytes).trim().to_string();
+    if stderr.is_empty() {
+        Err(format!("{program} devolvió error."))
+    } else {
+        Err(stderr)
+    }
+}
+
+fn write_hwmon_pwm_nodes(
+    nodes: &[(PathBuf, Option<PathBuf>)],
+    auto_mode: bool,
+    pct: u8,
+) -> Result<(), String> {
+    if nodes.is_empty() {
+        return Err("No se encontraron controles de ventilador escribibles.".to_string());
+    }
+    let pwm_val = ((pct.min(100) as u16 * 255) / 100).to_string();
+    let mut wrote_any = false;
+    for (pwm_path, enable_path) in nodes {
+        if auto_mode {
+            if let Some(en) = enable_path {
+                if fs::write(en, "2").is_ok() {
+                    wrote_any = true;
+                }
+            }
+        } else {
+            if let Some(en) = enable_path {
+                let _ = fs::write(en, "1");
+            }
+            if fs::write(pwm_path, &pwm_val).is_ok() {
+                wrote_any = true;
+            }
+        }
+    }
+    if wrote_any {
+        Ok(())
+    } else {
+        Err("Sin permisos para escribir en el control de ventiladores.".to_string())
+    }
+}
+
+/// Aplica modo automático respetando prioridad absoluta de `linuwu_sense` y usando backends universales solo como respaldo.
+pub(crate) fn apply_fan_auto_any_backend_blocking(profile_hint: &str) -> Result<(), String> {
+    if resolve_acer_sense_dir().is_some() {
+        return apply_safe_auto_fans_blocking(profile_hint);
+    }
+
+    let (backend, writable) = detect_fan_backend();
+    if !writable {
+        return Err(
+            "Este equipo no permite controlar la velocidad de los ventiladores.".to_string(),
+        );
+    }
+
+    match backend {
+        FanBackendKind::LinuwuSense => apply_safe_auto_fans_blocking(profile_hint),
+        FanBackendKind::AsusCtl => {
+            run_cli_with_timeout(
+                "asusctl",
+                &["fan-curve", "-m", "Balanced", "-e", "false"],
+                Duration::from_secs(6),
+            )
+            .or_else(|_| {
+                run_cli_with_timeout("asusctl", &["profile", "-P", "Balanced"], Duration::from_secs(6))
+            })
+        }
+        FanBackendKind::ThinkPadAcpi => {
+            let ibm_fan = Path::new("/proc/acpi/ibm/fan");
+            if ibm_fan.exists() && is_path_writable(ibm_fan) {
+                fs::write(ibm_fan, "level auto\n")
+                    .map_err(|e| format!("No se pudo activar ventilación automática: {e}"))
+            } else {
+                let nodes = find_writable_hwmon_pwm_nodes(Some("thinkpad"));
+                write_hwmon_pwm_nodes(&nodes, true, 0)
+            }
+        }
+        FanBackendKind::DellSmmHwmon => {
+            let nodes = find_writable_hwmon_pwm_nodes(Some("dell_smm"));
+            write_hwmon_pwm_nodes(&nodes, true, 0)
+        }
+        FanBackendKind::GenericHwmonPwm => {
+            let nodes = find_writable_hwmon_pwm_nodes(None);
+            write_hwmon_pwm_nodes(&nodes, true, 0)
+        }
+        FanBackendKind::ReadOnly => {
+            Err("Este equipo no permite controlar la velocidad de los ventiladores.".to_string())
+        }
+    }
+}
+
+/// Aplica porcentaje de ventilación respetando prioridad absoluta de `linuwu_sense` y usando backends universales solo como respaldo.
+pub(crate) fn apply_fan_pct_any_backend_blocking(cpu_pct: u8, gpu_pct: u8) -> Result<(), String> {
+    if resolve_acer_sense_dir().is_some() {
+        return apply_manual_fans_blocking(cpu_pct, gpu_pct);
+    }
+
+    let (backend, writable) = detect_fan_backend();
+    if !writable {
+        return Err(
+            "Este equipo no permite controlar la velocidad de los ventiladores.".to_string(),
+        );
+    }
+
+    let pct = cpu_pct.max(gpu_pct).clamp(20, 100);
+    match backend {
+        FanBackendKind::LinuwuSense => apply_manual_fans_blocking(cpu_pct, gpu_pct),
+        FanBackendKind::AsusCtl => {
+            let curve_spec = format!(
+                "30c:{pct}%,45c:{pct}%,55c:{pct}%,65c:{pct}%,75c:{pct}%,85c:100%,95c:100%,100c:100%"
+            );
+            let _ = run_cli_with_timeout(
+                "asusctl",
+                &["fan-curve", "-m", "Balanced", "-f", "cpu", "-D", &curve_spec],
+                Duration::from_secs(6),
+            );
+            let _ = run_cli_with_timeout(
+                "asusctl",
+                &["fan-curve", "-m", "Balanced", "-f", "gpu", "-D", &curve_spec],
+                Duration::from_secs(6),
+            );
+            run_cli_with_timeout(
+                "asusctl",
+                &["fan-curve", "-m", "Balanced", "-e", "true"],
+                Duration::from_secs(6),
+            )
+        }
+        FanBackendKind::ThinkPadAcpi => {
+            let ibm_fan = Path::new("/proc/acpi/ibm/fan");
+            if ibm_fan.exists() && is_path_writable(ibm_fan) {
+                let cmd = if pct >= 95 {
+                    "level full-speed\n".to_string()
+                } else {
+                    let lvl = (((pct as u16) * 7) / 100).clamp(1, 7);
+                    format!("level {lvl}\n")
+                };
+                fs::write(ibm_fan, cmd)
+                    .map_err(|e| format!("No se pudo ajustar ventilador ThinkPad: {e}"))
+            } else {
+                let nodes = find_writable_hwmon_pwm_nodes(Some("thinkpad"));
+                write_hwmon_pwm_nodes(&nodes, false, pct)
+            }
+        }
+        FanBackendKind::DellSmmHwmon => {
+            let nodes = find_writable_hwmon_pwm_nodes(Some("dell_smm"));
+            write_hwmon_pwm_nodes(&nodes, false, pct)
+        }
+        FanBackendKind::GenericHwmonPwm => {
+            let nodes = find_writable_hwmon_pwm_nodes(None);
+            write_hwmon_pwm_nodes(&nodes, false, pct)
+        }
+        FanBackendKind::ReadOnly => {
+            Err("Este equipo no permite controlar la velocidad de los ventiladores.".to_string())
+        }
     }
 }
 
 /// Si el modo lógico actual es `Auto` en hardware `nitro_v4` / `ANV15` donde `0,0` es inseguro,
 /// adapta suavemente el ciclo PWM según temperatura real de CPU sin perder el estado `Auto`.
 pub fn maybe_step_software_auto_curve_blocking(cpu_temp_c: f32) -> Option<HardwareState> {
+    if !crate::fan_arbiter::is_arbiter_in_auto_mode() {
+        return None;
+    }
     if !can_run_noninteractive_helper() || resolve_acer_sense_dir().is_none() {
         return None;
     }
@@ -827,40 +1283,68 @@ pub async fn get_hardware_state() -> Result<HardwareState, String> {
 
 #[tauri::command]
 pub async fn set_battery_limiter(enabled: bool) -> Result<HardwareState, String> {
-    if resolve_acer_sense_dir().is_none() {
-        return Err(
-            "Limitador de batería no disponible en este equipo (requiere linuwu_sense)."
-                .to_string(),
-        );
-    }
-
     tauri::async_runtime::spawn_blocking(move || {
-        let arg = if enabled { "1" } else { "0" };
-        run_privileged_helper(&["battery-limiter", arg])?;
+        match detect_battery_limit_backend() {
+            BatteryLimitBackend::LinuwuSense(_) => {
+                let arg = if enabled { "1" } else { "0" };
+                run_privileged_helper(&["battery-limiter", arg])?;
+            }
+            BatteryLimitBackend::ChargeControlEndThreshold(path) => {
+                let target_val = if enabled { "80" } else { "100" };
+                if is_path_writable(&path) {
+                    fs::write(&path, target_val)
+                        .map_err(|e| format!("No se pudo ajustar el límite de carga: {e}"))?;
+                } else if Path::new("/sys/devices/platform/asus-nb-wmi").is_dir()
+                    && command_in_path("asusctl")
+                {
+                    run_cli_with_timeout("asusctl", &["-c", target_val], Duration::from_secs(6))?;
+                } else {
+                    return Err(
+                        "Este equipo requiere permisos de escritura en el límite de batería."
+                            .to_string(),
+                    );
+                }
+            }
+            BatteryLimitBackend::IdeapadConservationMode(path) => {
+                let target_val = if enabled { "1" } else { "0" };
+                if is_path_writable(&path) {
+                    fs::write(&path, target_val)
+                        .map_err(|e| format!("No se pudo ajustar el modo conservación: {e}"))?;
+                } else {
+                    return Err(
+                        "Este equipo requiere permisos de escritura en el límite de batería."
+                            .to_string(),
+                    );
+                }
+            }
+            BatteryLimitBackend::None => {
+                return Err(
+                    "El límite de carga al 80% no está disponible en este equipo.".to_string(),
+                );
+            }
+        }
         Ok(read_hardware_state())
     })
     .await
-    .map_err(|e| format!("Error interno al ajustar battery_limiter: {e}"))?
+    .map_err(|e| format!("Error interno al ajustar límite de batería: {e}"))?
 }
 
 #[tauri::command]
 pub async fn set_max_fan(enabled: bool) -> Result<HardwareState, String> {
-    if resolve_acer_sense_dir().is_none() {
-        return Err(
-            "Control de ventiladores no disponible en este equipo (requiere linuwu_sense)."
-                .to_string(),
-        );
+    let (_backend, writable) = detect_fan_backend();
+    if !writable {
+        return Err("Control de ventiladores no disponible en este equipo.".to_string());
     }
 
     tauri::async_runtime::spawn_blocking(move || {
-        if enabled {
-            record_watchdog_user_intent(SavedFanTarget::Manual([100, 100]));
-            apply_manual_fans_blocking(100, 100)?;
+        let mode = if enabled {
+            crate::fan_arbiter::FanArbiterMode::MaxFan
         } else {
-            record_watchdog_user_intent(SavedFanTarget::Auto);
-            apply_safe_auto_fans_blocking("balanced")?;
-        }
-        Ok(read_hardware_state())
+            crate::fan_arbiter::FanArbiterMode::Auto
+        };
+        let cpu_temp = read_quick_cpu_temp_c();
+        let snap = crate::fan_arbiter::apply_arbiter_mode_blocking(mode, cpu_temp, 0.0, true)?;
+        Ok(snap.hardware)
     })
     .await
     .map_err(|e| format!("Error interno al ajustar fan_speed: {e}"))?
@@ -871,17 +1355,20 @@ pub async fn set_fan_speeds(cpu_pct: u8, gpu_pct: u8) -> Result<HardwareState, S
     if cpu_pct > 100 || gpu_pct > 100 {
         return Err("El porcentaje de ventilador debe estar entre 0% y 100%.".to_string());
     }
-    if resolve_acer_sense_dir().is_none() {
+    let (_backend, writable) = detect_fan_backend();
+    if !writable {
         return Err("Control de ventiladores no disponible en este equipo.".to_string());
     }
 
     tauri::async_runtime::spawn_blocking(move || {
         if cpu_pct == 0 && gpu_pct == 0 {
             record_watchdog_user_intent(SavedFanTarget::Auto);
-            apply_safe_auto_fans_blocking("balanced")?;
+            apply_fan_auto_any_backend_blocking("balanced")?;
+            crate::fan_arbiter::sync_arbiter_from_manual_pair(0, 0);
         } else {
             record_watchdog_user_intent(SavedFanTarget::Manual([cpu_pct, gpu_pct]));
-            apply_manual_fans_blocking(cpu_pct, gpu_pct)?;
+            apply_fan_pct_any_backend_blocking(cpu_pct, gpu_pct)?;
+            crate::fan_arbiter::sync_arbiter_from_manual_pair(cpu_pct, gpu_pct);
         }
         Ok(read_hardware_state())
     })
@@ -889,57 +1376,122 @@ pub async fn set_fan_speeds(cpu_pct: u8, gpu_pct: u8) -> Result<HardwareState, S
     .map_err(|e| format!("Error interno al ajustar ventiladores: {e}"))?
 }
 
-#[tauri::command]
-pub async fn set_power_mode(mode: PowerModeId) -> Result<HardwareState, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        match mode {
-            PowerModeId::Quiet => {
-                record_watchdog_user_intent(SavedFanTarget::Auto);
-                if installed_helper_supports_v13() || !is_ec_zero_auto_unsafe() {
-                    run_privileged_helper(&["power-mode", mode.as_str()])?;
-                    if is_ec_zero_auto_unsafe() {
-                        if let Some(raw) = read_raw_sysfs_fan_pct() {
-                            set_local_fan_marker(Some(FanMarkerKind::Auto(raw)));
-                        }
-                    } else {
-                        set_local_fan_marker(Some(FanMarkerKind::Auto([0, 0])));
-                    }
-                } else {
-                    // Evita que klementine-helper v1.2.0 escriba 0,0 en hardware afectado
-                    run_privileged_helper(&["cpu-limit", "eco"])?;
-                    apply_safe_auto_fans_blocking("quiet")?;
-                }
-            }
-            PowerModeId::Balanced => {
-                record_watchdog_user_intent(SavedFanTarget::Auto);
-                if installed_helper_supports_v13() || !is_ec_zero_auto_unsafe() {
-                    run_privileged_helper(&["power-mode", mode.as_str()])?;
-                    if is_ec_zero_auto_unsafe() {
-                        if let Some(raw) = read_raw_sysfs_fan_pct() {
-                            set_local_fan_marker(Some(FanMarkerKind::Auto(raw)));
-                        }
-                    } else {
-                        set_local_fan_marker(Some(FanMarkerKind::Auto([0, 0])));
-                    }
-                } else {
-                    run_privileged_helper(&["cpu-limit", "gaming"])?;
-                    apply_safe_auto_fans_blocking("balanced")?;
-                }
-            }
-            PowerModeId::Turbo => {
-                record_watchdog_user_intent(SavedFanTarget::Manual([80, 80]));
+pub fn apply_power_mode_blocking(mode: PowerModeId) -> Result<HardwareState, String> {
+    let _write_guard = hardware_write_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    match mode {
+        PowerModeId::Quiet => {
+            record_watchdog_user_intent(SavedFanTarget::Auto);
+            if installed_helper_supports_v13() || !is_ec_zero_auto_unsafe() {
                 run_privileged_helper(&["power-mode", mode.as_str()])?;
-                set_local_fan_marker(Some(FanMarkerKind::Manual([80, 80])));
+                if is_ec_zero_auto_unsafe() {
+                    if let Some(raw) = read_raw_sysfs_fan_pct() {
+                        set_local_fan_marker(Some(FanMarkerKind::Auto(raw)));
+                    }
+                } else {
+                    set_local_fan_marker(Some(FanMarkerKind::Auto([0, 0])));
+                }
+            } else {
+                // Evita que klementine-helper v1.2.0 escriba 0,0 en hardware afectado
+                run_privileged_helper(&["cpu-limit", "eco"])?;
+                apply_safe_auto_fans_blocking("quiet")?;
             }
         }
-        Ok(read_hardware_state())
-    })
-    .await
-    .map_err(|e| format!("Error interno al cambiar el modo de energía: {e}"))?
+        PowerModeId::Balanced => {
+            record_watchdog_user_intent(SavedFanTarget::Auto);
+            if installed_helper_supports_v13() || !is_ec_zero_auto_unsafe() {
+                run_privileged_helper(&["power-mode", mode.as_str()])?;
+                if is_ec_zero_auto_unsafe() {
+                    if let Some(raw) = read_raw_sysfs_fan_pct() {
+                        set_local_fan_marker(Some(FanMarkerKind::Auto(raw)));
+                    }
+                } else {
+                    set_local_fan_marker(Some(FanMarkerKind::Auto([0, 0])));
+                }
+            } else {
+                run_privileged_helper(&["cpu-limit", "gaming"])?;
+                apply_safe_auto_fans_blocking("balanced")?;
+            }
+        }
+        PowerModeId::Turbo => {
+            record_watchdog_user_intent(SavedFanTarget::Manual([80, 80]));
+            run_privileged_helper(&["power-mode", mode.as_str()])?;
+            set_local_fan_marker(Some(FanMarkerKind::Manual([80, 80])));
+        }
+    }
+    crate::fan_arbiter::sync_arbiter_from_power_mode(mode);
+    Ok(read_hardware_state())
+}
+
+#[tauri::command]
+pub async fn set_power_mode(app: AppHandle, mode: PowerModeId) -> Result<HardwareState, String> {
+    let hw = tauri::async_runtime::spawn_blocking(move || apply_power_mode_blocking(mode))
+        .await
+        .map_err(|e| format!("Error interno al cambiar el modo de energía: {e}"))??;
+
+    crate::record_manual_power_mode_change(&app);
+    crate::apply_hardware_state_to_runtime(&app, &hw);
+    let _ = app.emit("klementine://hardware-changed", hw.clone());
+    Ok(hw)
+}
+
+pub fn apply_cpu_limit_blocking(
+    mode: CpuLimitMode,
+    custom_pct: Option<u8>,
+) -> Result<HardwareState, String> {
+    let _write_guard = hardware_write_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    match mode {
+        CpuLimitMode::Custom => {
+            let pct_str = custom_pct.unwrap_or(90).to_string();
+            run_privileged_helper(&["cpu-limit", "custom", &pct_str])?;
+        }
+        CpuLimitMode::Eco | CpuLimitMode::Gaming | CpuLimitMode::Turbo => {
+            // `power-profile` sincroniza además `/sys/firmware/acpi/platform_profile` sin tocar los ventiladores,
+            // evitando que el firmware o un daemon de energía mantenga Turbo activo cuando se apaga Turbo Boost.
+            let profile_arg = match mode {
+                CpuLimitMode::Eco => "quiet",
+                CpuLimitMode::Gaming => "balanced",
+                CpuLimitMode::Turbo => "performance",
+                CpuLimitMode::Custom => unreachable!(),
+            };
+            if installed_helper_supports_v13() {
+                if run_privileged_helper(&["power-profile", profile_arg]).is_err() {
+                    run_privileged_helper(&["cpu-limit", mode.as_str()])?;
+                }
+            } else {
+                run_privileged_helper(&["cpu-limit", mode.as_str()])?;
+            }
+        }
+    }
+
+    // Verifica que el kernel haya aplicado realmente el estado de Turbo Boost cuando existe control sysfs
+    let has_turbo_node = Path::new("/sys/devices/system/cpu/intel_pstate/no_turbo").exists()
+        || Path::new("/sys/devices/system/cpu/cpufreq/boost").exists();
+    if has_turbo_node {
+        let expect_turbo = mode != CpuLimitMode::Eco;
+        let (actual_turbo, _) = read_cpu_turbo_and_perf_pct();
+        if actual_turbo != expect_turbo {
+            let _ = run_privileged_helper(&["cpu-limit", mode.as_str()]);
+            let (rechecked_turbo, _) = read_cpu_turbo_and_perf_pct();
+            if rechecked_turbo != expect_turbo {
+                return Err(if expect_turbo {
+                    "No se pudo activar Turbo Boost en este equipo.".to_string()
+                } else {
+                    "No se pudo desactivar Turbo Boost en este equipo.".to_string()
+                });
+            }
+        }
+    }
+
+    Ok(read_hardware_state())
 }
 
 #[tauri::command]
 pub async fn set_cpu_limit(
+    app: AppHandle,
     mode: CpuLimitMode,
     custom_pct: Option<u8>,
 ) -> Result<HardwareState, String> {
@@ -952,20 +1504,501 @@ pub async fn set_cpu_limit(
         }
     }
 
-    tauri::async_runtime::spawn_blocking(move || {
-        match mode {
-            CpuLimitMode::Custom => {
-                let pct_str = custom_pct.unwrap_or(90).to_string();
-                run_privileged_helper(&["cpu-limit", "custom", &pct_str])?;
+    let hw = tauri::async_runtime::spawn_blocking(move || apply_cpu_limit_blocking(mode, custom_pct))
+        .await
+        .map_err(|e| format!("Error interno al cambiar el límite de potencia CPU: {e}"))??;
+
+    crate::record_manual_power_mode_change(&app);
+    crate::apply_hardware_state_to_runtime(&app, &hw);
+    let _ = app.emit("klementine://hardware-changed", hw.clone());
+    Ok(hw)
+}
+
+// ---------------------------------------------------------------------------
+// Cambio automático Cargador ↔ Batería (AC ↔ Battery)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcSwitchAction {
+    SwitchToQuiet,
+    RestoreProfile(PowerModeId),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AcPowerAutoSwitcher {
+    enabled: bool,
+    last_ac_online: Option<bool>,
+    saved_ac_profile: Option<PowerModeId>,
+    user_overrode_on_battery: bool,
+}
+
+impl AcPowerAutoSwitcher {
+    pub fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            last_ac_online: None,
+            saved_ac_profile: None,
+            user_overrode_on_battery: false,
+        }
+    }
+
+    pub fn set_enabled(&mut self, enabled: bool) {
+        if self.enabled == enabled {
+            return;
+        }
+        self.enabled = enabled;
+        self.last_ac_online = None;
+        self.saved_ac_profile = None;
+        self.user_overrode_on_battery = false;
+    }
+
+    /// Llamar cuando el usuario cambia manualmente de perfil de energía (desde UI o bandeja).
+    /// Si está en batería, evita sobreescribir su elección al reconectar el cargador.
+    pub fn record_manual_override(&mut self) {
+        if self.last_ac_online == Some(false) {
+            self.user_overrode_on_battery = true;
+            self.saved_ac_profile = None;
+        }
+    }
+
+    pub fn evaluate(
+        &mut self,
+        ac_online: Option<bool>,
+        current_power_mode: PowerModeId,
+        app_rule_active: bool,
+    ) -> Option<AcSwitchAction> {
+        if !self.enabled {
+            self.last_ac_online = ac_online;
+            self.saved_ac_profile = None;
+            self.user_overrode_on_battery = false;
+            return None;
+        }
+
+        let current_ac = ac_online?;
+        let Some(prev_ac) = self.last_ac_online else {
+            self.last_ac_online = Some(current_ac);
+            return None;
+        };
+
+        if prev_ac == current_ac {
+            return None;
+        }
+
+        self.last_ac_online = Some(current_ac);
+
+        if prev_ac && !current_ac {
+            // Transición AC -> Batería
+            self.user_overrode_on_battery = false;
+            if app_rule_active {
+                return None;
             }
-            _ => {
-                run_privileged_helper(&["cpu-limit", mode.as_str()])?;
+            if current_power_mode != PowerModeId::Quiet {
+                self.saved_ac_profile = Some(current_power_mode);
+                return Some(AcSwitchAction::SwitchToQuiet);
+            }
+            self.saved_ac_profile = None;
+            None
+        } else {
+            // Transición Batería -> AC
+            let saved = self.saved_ac_profile.take();
+            let overrode = self.user_overrode_on_battery;
+            self.user_overrode_on_battery = false;
+            if overrode || app_rule_active {
+                return None;
+            }
+            match saved {
+                Some(prev_mode) if prev_mode != current_power_mode => {
+                    Some(AcSwitchAction::RestoreProfile(prev_mode))
+                }
+                _ => None,
             }
         }
-        Ok(read_hardware_state())
-    })
-    .await
-    .map_err(|e| format!("Error interno al cambiar el límite de potencia CPU: {e}"))?
+    }
+}
+
+pub fn detect_ac_online_in_dir(power_supply_dir: &Path) -> Option<bool> {
+    let entries = fs::read_dir(power_supply_dir).ok()?;
+    let mut saw_adapter = false;
+    let mut any_online = false;
+    let mut battery_discharging: Option<bool> = None;
+
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let supply_type = read_trimmed(dir.join("type")).unwrap_or_default();
+
+        if name.starts_with("BAT") || supply_type.eq_ignore_ascii_case("battery") {
+            if let Some(status) = read_trimmed(dir.join("status")) {
+                let lower = status.to_ascii_lowercase();
+                if lower.contains("discharging") {
+                    battery_discharging = Some(true);
+                } else if lower.contains("charging") || lower.contains("full") {
+                    battery_discharging = Some(false);
+                }
+            }
+            continue;
+        }
+
+        let is_ac_adapter = supply_type.eq_ignore_ascii_case("mains")
+            || supply_type.to_ascii_uppercase().starts_with("USB")
+            || name.starts_with("AC")
+            || name.starts_with("ADP")
+            || name.starts_with("ACAD")
+            || name.starts_with("ucsi");
+
+        if is_ac_adapter {
+            if let Some(raw_online) = read_trimmed(dir.join("online")) {
+                saw_adapter = true;
+                if raw_online == "1" {
+                    any_online = true;
+                }
+            }
+        }
+    }
+
+    if saw_adapter {
+        Some(any_online)
+    } else {
+        battery_discharging.map(|discharging| !discharging)
+    }
+}
+
+pub fn detect_ac_online() -> Option<bool> {
+    detect_ac_online_in_dir(Path::new("/sys/class/power_supply"))
+}
+
+// ---------------------------------------------------------------------------
+// Informe técnico anónimo «Ayuda a añadir mi portátil» (sin datos privados)
+// ---------------------------------------------------------------------------
+
+fn redact_hex_pattern_uuid(input: &str) -> String {
+    // Reemplaza patrones UUID 8-4-4-4-12 sin regex externas
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + 36 <= bytes.len()
+            && bytes[i + 8] == b'-'
+            && bytes[i + 13] == b'-'
+            && bytes[i + 18] == b'-'
+            && bytes[i + 23] == b'-'
+        {
+            let slice = &bytes[i..i + 36];
+            let is_uuid = slice.iter().enumerate().all(|(idx, &b)| {
+                if matches!(idx, 8 | 13 | 18 | 23) {
+                    b == b'-'
+                } else {
+                    b.is_ascii_hexdigit()
+                }
+            });
+            if is_uuid {
+                out.push_str("[REDACTED-UUID]");
+                i += 36;
+                continue;
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn redact_mac_addresses(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + 17 <= bytes.len() {
+            let slice = &bytes[i..i + 17];
+            let sep = slice[2];
+            let is_mac = (sep == b':' || sep == b'-')
+                && slice.iter().enumerate().all(|(idx, &b)| {
+                    if idx % 3 == 2 {
+                        b == sep
+                    } else {
+                        b.is_ascii_hexdigit()
+                    }
+                });
+            let left_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+            let right_ok = i + 17 == bytes.len() || !bytes[i + 17].is_ascii_alphanumeric();
+            if is_mac && left_ok && right_ok {
+                out.push_str("[REDACTED-MAC]");
+                i += 17;
+                continue;
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn redact_ipv4_addresses(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut token = String::new();
+    let flush = |tok: &mut String, dest: &mut String| {
+        if tok.is_empty() {
+            return;
+        }
+        let trimmed = tok.trim_matches(|c: char| !c.is_ascii_digit() && c != '.');
+        let parts: Vec<&str> = trimmed.split('.').collect();
+        let is_ipv4 = parts.len() == 4
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.len() <= 3 && p.parse::<u8>().is_ok());
+        if is_ipv4 {
+            let replaced = tok.replace(trimmed, "[REDACTED-IP]");
+            dest.push_str(&replaced);
+        } else {
+            dest.push_str(tok);
+        }
+        tok.clear();
+    };
+
+    for ch in input.chars() {
+        if ch.is_whitespace() || matches!(ch, ',' | ';' | '(' | ')' | '[' | ']' | '"' | '\'') {
+            flush(&mut token, &mut out);
+            out.push(ch);
+        } else {
+            token.push(ch);
+        }
+    }
+    flush(&mut token, &mut out);
+    out
+}
+
+fn redact_home_paths(input: &str) -> String {
+    let mut result = input.to_string();
+    for prefix in ["/home/", "/Users/"] {
+        while let Some(pos) = result.find(prefix) {
+            let after = pos + prefix.len();
+            let end = result[after..]
+                .find(|c: char| c.is_whitespace() || matches!(c, '/' | ':' | '"' | '\'' | ')' | ']'))
+                .map(|rel| after + rel)
+                .unwrap_or(result.len());
+            if end > after {
+                result.replace_range(pos..end, "~");
+            } else {
+                break;
+            }
+        }
+    }
+    result
+}
+
+pub fn sanitize_support_report(raw: &str, sensitive_literals: &[&str]) -> String {
+    let mut text = redact_home_paths(raw);
+    for literal in sensitive_literals {
+        let trimmed = literal.trim();
+        if trimmed.len() >= 3 {
+            text = text.replace(trimmed, "[REDACTED]");
+        }
+    }
+    text = redact_hex_pattern_uuid(&text);
+    text = redact_mac_addresses(&text);
+    text = redact_ipv4_addresses(&text);
+    text
+}
+
+fn collect_sensitive_system_literals() -> Vec<String> {
+    let mut items = Vec::new();
+    for var in ["USER", "LOGNAME", "USERNAME", "HOME", "HOSTNAME"] {
+        if let Ok(val) = std::env::var(var) {
+            let t = val.trim().to_string();
+            if t.len() >= 3 {
+                items.push(t);
+            }
+        }
+    }
+    for path in [
+        "/etc/hostname",
+        "/proc/sys/kernel/hostname",
+        "/sys/class/dmi/id/product_serial",
+        "/sys/class/dmi/id/board_serial",
+        "/sys/class/dmi/id/chassis_serial",
+        "/sys/class/dmi/id/product_uuid",
+        "/etc/machine-id",
+    ] {
+        if let Some(val) = read_trimmed(path) {
+            if val.len() >= 3 && !val.eq_ignore_ascii_case("none") {
+                items.push(val);
+            }
+        }
+    }
+    items
+}
+
+fn collect_hwmon_support_lines(hwmon_root: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(hwmon_root) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    dirs.sort();
+
+    let mut lines = Vec::new();
+    for dir in dirs {
+        let Some(hw_name) = dir.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if !hw_name.starts_with("hwmon") {
+            continue;
+        }
+        let sensor_name = read_trimmed(dir.join("name")).unwrap_or_else(|| "desconocido".to_string());
+        let mut pwm_files = Vec::new();
+        let mut fan_files = Vec::new();
+
+        if let Ok(files) = fs::read_dir(&dir) {
+            for f in files.flatten() {
+                let fname = f.file_name().to_string_lossy().into_owned();
+                if fname.starts_with("pwm") && !fname.contains("auto_point") {
+                    pwm_files.push(fname);
+                } else if fname.starts_with("fan") && fname.ends_with("_input") {
+                    fan_files.push(fname);
+                }
+            }
+        }
+        pwm_files.sort();
+        fan_files.sort();
+
+        let mut parts = Vec::new();
+        if !fan_files.is_empty() {
+            parts.push(format!("fans: {}", fan_files.join(", ")));
+        }
+        if !pwm_files.is_empty() {
+            parts.push(format!("pwm: {}", pwm_files.join(", ")));
+        }
+        let detail = if parts.is_empty() {
+            "solo sensores térmicos/voltaje".to_string()
+        } else {
+            parts.join(" · ")
+        };
+        lines.push(format!("- `{hw_name}` (`{sensor_name}`): {detail}"));
+    }
+    lines
+}
+
+fn collect_battery_threshold_lines(power_supply_root: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(power_supply_root) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.starts_with("BAT").then(|| e.path())
+        })
+        .collect();
+    dirs.sort();
+
+    let mut lines = Vec::new();
+    for dir in dirs {
+        let bat_name = dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("BAT");
+        let mut nodes = Vec::new();
+        if let Ok(files) = fs::read_dir(&dir) {
+            for f in files.flatten() {
+                let fname = f.file_name().to_string_lossy().into_owned();
+                if fname.contains("charge_control")
+                    || fname.contains("charge_stop")
+                    || fname.contains("charge_start")
+                    || fname.contains("charge_behaviour")
+                    || fname.contains("conservation")
+                {
+                    nodes.push(fname);
+                }
+            }
+        }
+        nodes.sort();
+        let detail = if nodes.is_empty() {
+            "sin archivos de umbral de carga".to_string()
+        } else {
+            nodes.join(", ")
+        };
+        lines.push(format!("- `{bat_name}`: {detail}"));
+    }
+    lines
+}
+
+pub fn build_hardware_support_report_blocking() -> String {
+    let sys_vendor =
+        read_trimmed("/sys/class/dmi/id/sys_vendor").unwrap_or_else(|| "N/D".to_string());
+    let product_name =
+        read_trimmed("/sys/class/dmi/id/product_name").unwrap_or_else(|| "N/D".to_string());
+    let product_family =
+        read_trimmed("/sys/class/dmi/id/product_family").unwrap_or_else(|| "N/D".to_string());
+    let board_name =
+        read_trimmed("/sys/class/dmi/id/board_name").unwrap_or_else(|| "N/D".to_string());
+
+    let kernel = crate::profile::read_kernel_version();
+    let distro = crate::profile::read_distro_name();
+    let (fan_backend, fan_writable) = detect_fan_backend();
+    let platform_profile =
+        read_trimmed("/sys/firmware/acpi/platform_profile").unwrap_or_else(|| "N/D".to_string());
+    let platform_choices = read_trimmed("/sys/firmware/acpi/platform_profile_choices")
+        .unwrap_or_else(|| "N/D".to_string());
+    let hwmon_lines = collect_hwmon_support_lines(Path::new("/sys/class/hwmon"));
+    let bat_lines = collect_battery_threshold_lines(Path::new("/sys/class/power_supply"));
+    let acer_sense = resolve_acer_sense_dir().is_some();
+    let battery_backend = match detect_battery_limit_backend() {
+        BatteryLimitBackend::LinuwuSense(_) => "linuwu_sense",
+        BatteryLimitBackend::ChargeControlEndThreshold(_) => "charge_control_end_threshold",
+        BatteryLimitBackend::IdeapadConservationMode(_) => "ideapad_conservation_mode",
+        BatteryLimitBackend::None => "ninguno",
+    };
+
+    let mut report = String::with_capacity(1024);
+    report.push_str("### Informe de compatibilidad de equipo (Klementine)\n\n");
+    report.push_str(&format!("- **Versión Klementine:** v{}\n", env!("CARGO_PKG_VERSION")));
+    report.push_str(&format!("- **Fabricante:** {sys_vendor}\n"));
+    report.push_str(&format!("- **Modelo:** {product_name}\n"));
+    report.push_str(&format!("- **Familia:** {product_family}\n"));
+    report.push_str(&format!("- **Placa:** {board_name}\n"));
+    report.push_str(&format!("- **Distribución:** {distro}\n"));
+    report.push_str(&format!("- **Kernel:** {kernel}\n"));
+    report.push_str(&format!(
+        "- **Control de ventiladores detectado:** `{fan_backend:?}` (escribible: {fan_writable}, acer_sense: {acer_sense})\n"
+    ));
+    report.push_str(&format!(
+        "- **Límite de batería detectado:** `{battery_backend}`\n"
+    ));
+    report.push_str(&format!(
+        "- **platform_profile:** `{platform_profile}` (opciones: `{platform_choices}`)\n"
+    ));
+
+    report.push_str("\n#### Sensores hwmon\n");
+    if hwmon_lines.is_empty() {
+        report.push_str("- Sin nodos hwmon detectados\n");
+    } else {
+        for line in hwmon_lines {
+            report.push_str(&line);
+            report.push('\n');
+        }
+    }
+
+    report.push_str("\n#### Batería (archivos de umbral)\n");
+    if bat_lines.is_empty() {
+        report.push_str("- Sin batería interna detectada\n");
+    } else {
+        for line in bat_lines {
+            report.push_str(&line);
+            report.push('\n');
+        }
+    }
+
+    let sensitive = collect_sensitive_system_literals();
+    let refs: Vec<&str> = sensitive.iter().map(String::as_str).collect();
+    sanitize_support_report(&report, &refs)
+}
+
+#[tauri::command]
+pub async fn generate_hardware_support_report() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(build_hardware_support_report_blocking)
+        .await
+        .map_err(|e| format!("Error generando el informe de hardware: {e}"))
 }
 
 #[cfg(test)]
@@ -990,8 +2023,10 @@ mod tests {
         // Si alguien cambia externamente fan_speed a 100,100, prevalece el valor real de sysfs.
         assert_eq!(
             resolve_logical_fan_state([100, 100], marker),
-            (FanModeId::Turbo, [100, 100], true)
+            (FanModeId::Max, [100, 100], true)
         );
+        assert_eq!(classify_fan_mode([55, 55]), FanModeId::Breeze);
+        assert_eq!(classify_fan_mode([85, 85]), FanModeId::Turbo);
     }
 
     #[test]
@@ -1202,5 +2237,98 @@ mod tests {
         let state = read_hardware_state();
         assert!(!state.cpu_epp.is_empty());
         assert!((1..=100).contains(&state.cpu_max_perf_pct));
+    }
+
+    #[test]
+    fn ac_battery_auto_switcher_transitions_and_respects_manual_override() {
+        let mut sw = AcPowerAutoSwitcher::new(true);
+
+        // Primera muestra en AC: solo memoriza el estado inicial
+        assert_eq!(sw.evaluate(Some(true), PowerModeId::Turbo, false), None);
+
+        // Desconecta cargador (AC -> Batería): guarda Turbo y pide cambiar a Silencio
+        assert_eq!(
+            sw.evaluate(Some(false), PowerModeId::Turbo, false),
+            Some(AcSwitchAction::SwitchToQuiet)
+        );
+
+        // Sigue en batería: no repite cambio
+        assert_eq!(sw.evaluate(Some(false), PowerModeId::Quiet, false), None);
+
+        // Vuelve a conectar cargador (Batería -> AC): restaura Turbo
+        assert_eq!(
+            sw.evaluate(Some(true), PowerModeId::Quiet, false),
+            Some(AcSwitchAction::RestoreProfile(PowerModeId::Turbo))
+        );
+
+        // Nuevo ciclo: desconecta cargador estando en Equilibrado -> Silencio
+        assert_eq!(
+            sw.evaluate(Some(false), PowerModeId::Balanced, false),
+            Some(AcSwitchAction::SwitchToQuiet)
+        );
+        // El usuario cambia manualmente a Turbo mientras está en batería
+        sw.record_manual_override();
+        // Al enchufar el cargador NO debe sobreescribir la elección manual del usuario
+        assert_eq!(sw.evaluate(Some(true), PowerModeId::Turbo, false), None);
+
+        // Si hay una regla automática por app activa, no interfiere
+        assert_eq!(sw.evaluate(Some(false), PowerModeId::Turbo, true), None);
+        assert_eq!(sw.evaluate(Some(true), PowerModeId::Turbo, true), None);
+
+        // Detección sysfs /sys/class/power_supply/*/online
+        let tmp_ps = std::env::temp_dir().join(format!(
+            "klementine-ac-online-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp_ps);
+        fs::create_dir_all(tmp_ps.join("ADP1")).unwrap();
+        fs::write(tmp_ps.join("ADP1/type"), "Mains\n").unwrap();
+        fs::write(tmp_ps.join("ADP1/online"), "1\n").unwrap();
+        assert_eq!(detect_ac_online_in_dir(&tmp_ps), Some(true));
+        fs::write(tmp_ps.join("ADP1/online"), "0\n").unwrap();
+        assert_eq!(detect_ac_online_in_dir(&tmp_ps), Some(false));
+        let _ = fs::remove_dir_all(&tmp_ps);
+    }
+
+    #[test]
+    fn support_report_privacy_sanitizer_strips_all_sensitive_identifiers() {
+        let dirty = "\
+Usuario: alice_dev
+Ruta: /home/alice_dev/.config/klementine
+Equipo: laptop-workstation-01
+Serial: SN-99887766XYZ
+UUID: 550e8400-e29b-41d4-a716-446655440000
+MAC: aa:bb:cc:dd:ee:ff
+IP: 192.168.1.42 y 10.0.0.5
+Modelo: Acer Nitro ANV15-52
+";
+        let clean = sanitize_support_report(
+            dirty,
+            &["alice_dev", "laptop-workstation-01", "SN-99887766XYZ"],
+        );
+
+        assert!(!clean.contains("alice_dev"));
+        assert!(!clean.contains("/home/alice_dev"));
+        assert!(!clean.contains("laptop-workstation-01"));
+        assert!(!clean.contains("SN-99887766XYZ"));
+        assert!(!clean.contains("550e8400-e29b-41d4-a716-446655440000"));
+        assert!(!clean.contains("aa:bb:cc:dd:ee:ff"));
+        assert!(!clean.contains("192.168.1.42"));
+        assert!(!clean.contains("10.0.0.5"));
+        assert!(clean.contains("Acer Nitro ANV15-52"));
+
+        // El informe real generado en vivo nunca debe contener usuario ni hostname ni seriales
+        let live_report = build_hardware_support_report_blocking();
+        assert!(live_report.contains("Informe de compatibilidad de equipo"));
+        if let Ok(user) = std::env::var("USER") {
+            if user.trim().len() >= 3 {
+                assert!(!live_report.contains(user.trim()));
+            }
+        }
+        if let Some(host) = read_trimmed("/proc/sys/kernel/hostname") {
+            if host.len() >= 3 {
+                assert!(!live_report.contains(&host));
+            }
+        }
     }
 }
