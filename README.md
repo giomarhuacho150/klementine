@@ -23,6 +23,9 @@
 </div>
 
 ---
+<p align="center">
+  <img src="docs/preview.png" alt="Klementine desktop preview" width="900" />
+</p>
 
 Klementine is a fast, quiet, zero-bloat Linux desktop control center built with **Rust**, **Tauri 2**, and **React**. Born on the Acer Nitro V15 and expanding universally across Linux laptops and desktops, it puts thermal-safe fan control, power profiles, live telemetry, media & audio controls, and passive background instant replay on top of your own wallpaper—while idling at **0% CPU in the system tray**.
 
