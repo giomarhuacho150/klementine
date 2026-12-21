@@ -27,6 +27,10 @@
   <img src="docs/preview.png" alt="Klementine desktop preview" width="900" />
 </p>
 
+<p align="center">
+  <img src="docs/fans-curve.png" alt="Editor de curva térmica de Klementine" width="900" />
+</p>
+
 Klementine es un centro de control de hardware y escritorio para Linux rápido, silencioso y sin sobrecarga, construido con **Rust**, **Tauri 2** y **React**. Nacido en el Acer Nitro V15 y diseñado para adaptarse de forma universal a portátiles y ordenadores de sobremesa Linux, reúne control térmico seguro, perfiles de energía, telemetría en vivo, controles de música/audio y repetición instantánea en segundo plano sobre tu propio fondo de pantalla, manteniendo un **0% de CPU en reposo desde la bandeja del sistema**.
 
 ## Características
