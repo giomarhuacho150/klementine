@@ -169,37 +169,64 @@ impl RecorderState {
         }
     }
 
-    /// Detiene limpiamente grabación y buffer de repetición al salir de Klementine.
-    pub fn shutdown_all_blocking(&self) {
-        let (rec_pid, rec_backend, rep_pid, rep_backend) = {
-            let Ok(guard) = self.inner.lock() else {
-                return;
-            };
-            (
-                guard.pid,
-                guard.backend,
-                guard.replay_pid,
-                guard.replay_backend,
-            )
+    /// Detiene limpiamente grabación y buffer de repetición al salir de Klementine,
+    /// acotando la espera de `Mutex` y procesos hijos para evitar bloqueos en el cierre.
+    pub fn shutdown_for_exit_bounded(&self, timeout: Duration) {
+        let start = Instant::now();
+        let lock_deadline = start + Duration::from_millis(120).min(timeout);
+        let session_guard = loop {
+            match self.inner.try_lock() {
+                Ok(guard) => break Some(guard),
+                Err(std::sync::TryLockError::Poisoned(e)) => break Some(e.into_inner()),
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    if Instant::now() >= lock_deadline {
+                        break None;
+                    }
+                    thread::sleep(Duration::from_millis(8));
+                }
+            }
         };
 
+        let Some(mut guard) = session_guard else {
+            return;
+        };
+
+        let rec_pid = guard.pid.take();
+        let rec_backend = guard.backend;
+        let rep_pid = guard.replay_pid.take();
+        let rep_backend = guard.replay_backend;
+        if rec_pid.is_some() {
+            guard.phase = RecordingPhase::Idle;
+        }
+        if rep_pid.is_some() {
+            guard.replay_active = false;
+            guard.replay_saving = false;
+        }
+        drop(guard);
+
+        let mut need_flatpak_pkill = false;
         if let Some(pid) = rec_pid {
             let _ = send_signal(pid, "INT");
             if rec_backend == Some(GsrBackend::Flatpak) {
-                let _ = run_status_with_timeout(
-                    "pkill",
-                    &["-INT", "-f", "gpu-screen-recorder"],
-                    Duration::from_secs(2),
-                );
+                need_flatpak_pkill = true;
             }
         }
         if let Some(pid) = rep_pid {
             let _ = send_signal(pid, "INT");
             if rep_backend == Some(GsrBackend::Flatpak) {
+                need_flatpak_pkill = true;
+            }
+        }
+
+        if need_flatpak_pkill {
+            let remaining = timeout
+                .saturating_sub(start.elapsed())
+                .min(Duration::from_millis(800));
+            if !remaining.is_zero() {
                 let _ = run_status_with_timeout(
                     "pkill",
                     &["-INT", "-f", "gpu-screen-recorder"],
-                    Duration::from_secs(2),
+                    remaining,
                 );
             }
         }

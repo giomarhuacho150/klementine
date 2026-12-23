@@ -1,7 +1,8 @@
 use crate::hardware::{
     apply_auto_curve_step_blocking, apply_fan_auto_any_backend_blocking,
-    apply_fan_pct_any_backend_blocking, detect_fan_backend, is_ec_zero_auto_unsafe,
-    read_current_auto_marker_pct, read_hardware_state, record_watchdog_user_intent,
+    apply_fan_pct_any_backend_blocking, can_run_noninteractive_helper, compute_safe_auto_fan_pct,
+    detect_fan_backend, is_ec_zero_auto_unsafe, read_current_auto_marker_pct, read_hardware_state,
+    read_quick_cpu_temp_c, record_watchdog_user_intent, resolve_acer_sense_dir,
     shared_thermal_watchdog, FanBackendKind, FanMarkerKind, FanModeId, HardwareState, PowerModeId,
     SavedFanTarget,
 };
@@ -9,8 +10,31 @@ use crate::profile::{collect_system_profile, DetectedGpu};
 use crate::ui_state::{load_persisted_fan_curve_config, persist_fan_curve_config};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
+
+const HELPER_BIN_PATH: &str = "/usr/local/bin/klementine-helper";
+
+static FAN_SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+pub fn request_fan_shutdown() {
+    FAN_SHUTDOWN_REQUESTED.store(true, Ordering::SeqCst);
+}
+
+pub fn is_fan_shutdown_requested() -> bool {
+    FAN_SHUTDOWN_REQUESTED.load(Ordering::SeqCst)
+}
+
+pub fn should_restore_fan_auto_on_exit(
+    mode: FanArbiterMode,
+    preview_active: bool,
+    watchdog_active: bool,
+) -> bool {
+    !watchdog_active && (preview_active || matches!(mode, FanArbiterMode::Curve))
+}
 
 pub const BREEZE_FAN_PCT: u8 = 55;
 pub const TURBO_FAN_PCT: u8 = 85;
@@ -653,6 +677,17 @@ impl FanArbiterState {
         self.revision = self.revision.wrapping_add(1);
         true
     }
+
+    /// Detiene cualquier curva de software o audición temporal activa al salir de Klementine,
+    /// indicando si el hardware debe restaurarse a `fan-auto` (respetando siempre el watchdog térmico).
+    pub fn prepare_exit_teardown(&mut self, watchdog_active: bool) -> bool {
+        let needs_auto_restore =
+            should_restore_fan_auto_on_exit(self.mode, self.preview_active, watchdog_active);
+        if self.preview_active || matches!(self.mode, FanArbiterMode::Curve) {
+            self.transition_mode(FanArbiterMode::Auto, None);
+        }
+        needs_auto_restore
+    }
 }
 
 fn fan_apply_lock() -> &'static Mutex<()> {
@@ -685,10 +720,123 @@ pub fn is_arbiter_in_auto_mode() -> bool {
 }
 
 pub fn is_arbiter_in_curve_mode() -> bool {
+    if is_fan_shutdown_requested() {
+        return false;
+    }
     shared_fan_arbiter()
         .lock()
         .ok()
         .is_some_and(|g| g.mode == FanArbiterMode::Curve && !g.preview_active)
+}
+
+fn try_lock_within<T>(
+    mutex: &Mutex<T>,
+    max_wait: Duration,
+) -> Option<std::sync::MutexGuard<'_, T>> {
+    let deadline = Instant::now() + max_wait;
+    loop {
+        match mutex.try_lock() {
+            Ok(guard) => return Some(guard),
+            Err(std::sync::TryLockError::Poisoned(e)) => return Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                if Instant::now() >= deadline {
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(8));
+            }
+        }
+    }
+}
+
+fn run_helper_with_short_timeout(args: &[&str], timeout: Duration) -> bool {
+    let Ok(mut child) = Command::new("pkexec")
+        .arg(HELPER_BIN_PATH)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) => return st.success(),
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(12));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
+/// Detiene la curva térmica sin riesgo de deadlock de `Mutex` y restaura `fan-auto` con timeout corto
+/// si la curva de usuario o una prueba temporal estaban activas (respetando `km-thermal-watchdog`).
+pub fn teardown_fan_control_on_exit_blocking(timeout: Duration) {
+    let start = Instant::now();
+    request_fan_shutdown();
+
+    let watchdog_active = try_lock_within(shared_thermal_watchdog(), Duration::from_millis(80))
+        .is_some_and(|w| w.is_active());
+
+    let needs_auto_restore = match try_lock_within(shared_fan_arbiter(), Duration::from_millis(120))
+    {
+        Some(mut guard) => guard.prepare_exit_teardown(watchdog_active),
+        None => false,
+    };
+
+    if !needs_auto_restore {
+        return;
+    }
+
+    let (backend, writable) = detect_fan_backend();
+    if !writable {
+        return;
+    }
+
+    let _apply_guard = try_lock_within(fan_apply_lock(), Duration::from_millis(120));
+    let remaining = timeout.saturating_sub(start.elapsed());
+    if remaining.is_zero() {
+        return;
+    }
+
+    if resolve_acer_sense_dir().is_some() || matches!(backend, FanBackendKind::LinuwuSense) {
+        if !can_run_noninteractive_helper() {
+            return;
+        }
+        let supports_v13 = std::fs::read_to_string(HELPER_BIN_PATH)
+            .ok()
+            .is_some_and(|s| s.contains("fan-auto") && s.contains("fan-watchdog"));
+        if supports_v13 {
+            let _ = run_helper_with_short_timeout(&["fan-auto", "balanced"], remaining);
+        } else if is_ec_zero_auto_unsafe() {
+            let pct_s = compute_safe_auto_fan_pct(read_quick_cpu_temp_c(), None).to_string();
+            let _ = run_helper_with_short_timeout(&["fan-speed", &pct_s, &pct_s], remaining);
+        } else {
+            let _ = run_helper_with_short_timeout(&["fan-speed", "0", "0"], remaining);
+        }
+        return;
+    }
+
+    let (tx, rx) = std::sync::mpsc::sync_channel::<()>(1);
+    let _ = std::thread::Builder::new()
+        .name("km-fan-auto-restore".to_string())
+        .spawn(move || {
+            let _ = apply_fan_auto_any_backend_blocking("balanced");
+            let _ = tx.send(());
+        });
+    let _ = rx.recv_timeout(remaining);
 }
 
 /// Resuelve el estado lógico de ventilación consultando primero el árbitro autoritativo
@@ -967,6 +1115,9 @@ pub fn step_user_curve_blocking(
     gpu_temp_c: f32,
     dgpu_suspended: bool,
 ) -> Option<FanArbiterSnapshot> {
+    if is_fan_shutdown_requested() {
+        return None;
+    }
     let Ok(_apply_guard) = fan_apply_lock().try_lock() else {
         return None;
     };
@@ -1005,7 +1156,7 @@ pub fn step_user_curve_blocking(
         d
     };
 
-    if !decision.should_write {
+    if !decision.should_write || is_fan_shutdown_requested() {
         return None;
     }
 
@@ -1027,7 +1178,13 @@ pub fn step_user_curve_blocking(
 }
 
 fn restore_preview_blocking(expected_gen: Option<u64>) -> Result<Option<FanArbiterSnapshot>, String> {
+    if is_fan_shutdown_requested() {
+        return Ok(None);
+    }
     let _apply_guard = fan_apply_lock().lock().unwrap_or_else(|e| e.into_inner());
+    if is_fan_shutdown_requested() {
+        return Ok(None);
+    }
     let Some((active_gen, saved, curve_cfg)) = shared_fan_arbiter()
         .lock()
         .ok()
@@ -1628,5 +1785,68 @@ mod tests {
         );
         assert!(!state.preview_active);
         assert!(state.peek_preview_restore(Some(gen4)).is_none());
+    }
+
+    #[test]
+    fn exit_teardown_stops_curve_and_preview_while_preserving_watchdog_safety() {
+        // Active software Curve restores fan-auto and transitions arbiter cleanly to Auto
+        let mut curve_state = FanArbiterState {
+            revision: 1,
+            mode: FanArbiterMode::Curve,
+            last_written_pct: Some([28, 28]),
+            curve: FanCurveConfig::default(),
+            curve_tracker: CurveRuntimeTracker::new(),
+            last_eval_temp_c: Some(54.0),
+            preview_active: false,
+            preview_gen: 0,
+            preview_saved_state: None,
+        };
+        assert!(curve_state.prepare_exit_teardown(false));
+        assert_eq!(curve_state.mode, FanArbiterMode::Auto);
+        assert!(!curve_state.preview_active);
+
+        // If emergency thermal watchdog is active, preserve watchdog floor instead of overwriting with fan-auto
+        let mut hot_curve_state = FanArbiterState {
+            revision: 1,
+            mode: FanArbiterMode::Curve,
+            last_written_pct: Some([50, 50]),
+            curve: FanCurveConfig::default(),
+            curve_tracker: CurveRuntimeTracker::new(),
+            last_eval_temp_c: Some(82.0),
+            preview_active: false,
+            preview_gen: 0,
+            preview_saved_state: None,
+        };
+        assert!(!hot_curve_state.prepare_exit_teardown(true));
+        assert_eq!(hot_curve_state.mode, FanArbiterMode::Auto);
+
+        // Active 5s preview cancels pending preview timer and restores fan-auto on exit
+        let mut preview_state = FanArbiterState {
+            revision: 1,
+            mode: FanArbiterMode::Auto,
+            last_written_pct: None,
+            curve: FanCurveConfig::default(),
+            curve_tracker: CurveRuntimeTracker::new(),
+            last_eval_temp_c: None,
+            preview_active: false,
+            preview_gen: 0,
+            preview_saved_state: None,
+        };
+        let gen = preview_state.begin_preview(85, Some(25));
+        assert!(preview_state.prepare_exit_teardown(false));
+        assert!(!preview_state.preview_active);
+        assert!(preview_state.peek_preview_restore(Some(gen)).is_none());
+
+        // Plain Auto or explicit Manual/MaxFan without active preview requires no helper call on quit
+        assert!(!should_restore_fan_auto_on_exit(FanArbiterMode::Auto, false, false));
+        assert!(!should_restore_fan_auto_on_exit(FanArbiterMode::MaxFan, false, false));
+        assert!(!should_restore_fan_auto_on_exit(
+            FanArbiterMode::Manual {
+                percent: 55,
+                preset: Some(ManualFanPreset::Breeze),
+            },
+            false,
+            false
+        ));
     }
 }

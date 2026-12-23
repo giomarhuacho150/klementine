@@ -28,8 +28,9 @@ use components::{
 use diagnostics::run_deep_diagnostic;
 use fan_arbiter::{
     apply_arbiter_mode_blocking, cancel_fan_preview, emit_fan_arbiter_update,
-    get_fan_arbiter_state, is_arbiter_in_curve_mode, preview_fan_speed, save_fan_curve_config,
-    set_fan_arbiter_mode, step_user_curve_blocking, FanArbiterMode, ManualFanPreset,
+    get_fan_arbiter_state, is_arbiter_in_curve_mode, is_fan_shutdown_requested, preview_fan_speed,
+    request_fan_shutdown, save_fan_curve_config, set_fan_arbiter_mode, step_user_curve_blocking,
+    teardown_fan_control_on_exit_blocking, FanArbiterMode, ManualFanPreset,
 };
 use feedback::submit_feedback;
 use hardware::{
@@ -81,6 +82,24 @@ const NORMAL_MIN_HEIGHT: f64 = 660.0;
 const NORMAL_DEFAULT_WIDTH: f64 = 1160.0;
 const NORMAL_DEFAULT_HEIGHT: f64 = 680.0;
 const SHOW_WINDOW_DEBOUNCE_MS: u64 = 240;
+const QUIT_TEARDOWN_TIMEOUT: Duration = Duration::from_millis(1600);
+const QUIT_FAN_RESTORE_TIMEOUT: Duration = Duration::from_millis(1200);
+const QUIT_RECORDER_TIMEOUT: Duration = Duration::from_millis(1000);
+const QUIT_FORCE_EXIT_GRACE_MS: u64 = 900;
+
+/// Determina si `WindowEvent::CloseRequested` debe interceptar el cierre para ocultar a la bandeja.
+/// Si `is_quitting` es `true`, jamás intercepta el cierre real ni re-oculta la ventana.
+pub fn should_intercept_close_to_tray(minimize_to_tray_on_close: bool, is_quitting: bool) -> bool {
+    minimize_to_tray_on_close && !is_quitting
+}
+
+/// Marca atómicamente el inicio del apagado de la aplicación. Devuelve `true` únicamente en la
+/// primera transición `false -> true`, garantizando idempotencia ante múltiples señales de salida.
+pub fn try_mark_quitting(is_quitting: &AtomicBool) -> bool {
+    is_quitting
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+}
 
 pub fn should_start_minimized_from_args<I, S>(args: I) -> bool
 where
@@ -417,6 +436,8 @@ fn now_epoch_ms() -> u64 {
 }
 
 struct AppRuntimeState {
+    is_quitting: AtomicBool,
+    teardown_completed: AtomicBool,
     minimize_to_tray_on_close: AtomicBool,
     started_minimized: AtomicBool,
     monitoring_paused: AtomicBool,
@@ -490,6 +511,8 @@ impl AppRuntimeState {
         );
 
         Self {
+            is_quitting: AtomicBool::new(false),
+            teardown_completed: AtomicBool::new(false),
             minimize_to_tray_on_close: AtomicBool::new(initial_minimize_to_tray),
             started_minimized: AtomicBool::new(started_minimized),
             monitoring_paused: AtomicBool::new(started_minimized),
@@ -594,6 +617,9 @@ struct ThermalWatchdogEvent {
 }
 
 fn update_tray_menu_labels(state: &AppRuntimeState) {
+    if state.is_quitting.load(Ordering::SeqCst) {
+        return;
+    }
     let lang = AppLang::from_u8(state.app_lang.load(Ordering::Relaxed));
     let strings = tray_strings(lang);
 
@@ -730,6 +756,9 @@ fn update_tray_menu_labels(state: &AppRuntimeState) {
 
 fn refresh_tray_tooltip_from_state(app: &AppHandle) {
     let state = app.state::<AppRuntimeState>();
+    if state.is_quitting.load(Ordering::SeqCst) {
+        return;
+    }
     let lang = AppLang::from_u8(state.app_lang.load(Ordering::Relaxed));
     let paused = state.monitoring_paused.load(Ordering::Relaxed);
     let cpu_temp_c = state.last_cpu_temp_c.lock().ok().and_then(|g| *g);
@@ -779,6 +808,9 @@ pub(crate) fn sync_tray_recorder_state(
     replay_duration_secs: u32,
 ) {
     let state = app.state::<AppRuntimeState>();
+    if state.is_quitting.load(Ordering::SeqCst) {
+        return;
+    }
     let lang = AppLang::from_u8(state.app_lang.load(Ordering::Relaxed));
     let strings = tray_strings(lang);
     let dur = sanitize_replay_duration_secs(replay_duration_secs);
@@ -950,7 +982,9 @@ fn present_window_reliably(
         let _ = app.run_on_main_thread(move || {
             use gtk::prelude::{ContainerExt, GtkWindowExt, WidgetExt};
             let state = app_clone.state::<AppRuntimeState>();
-            if state.window_transition_seq.load(Ordering::SeqCst) != transition_seq {
+            if state.is_quitting.load(Ordering::SeqCst)
+                || state.window_transition_seq.load(Ordering::SeqCst) != transition_seq
+            {
                 return;
             }
             if let Ok(gtk_win) = win_clone.gtk_window() {
@@ -988,7 +1022,8 @@ fn present_window_reliably(
                 let gtk_after = gtk_win.clone();
                 gtk::glib::timeout_add_local_once(Duration::from_millis(65), move || {
                     let st = app_after.state::<AppRuntimeState>();
-                    if st.window_transition_seq.load(Ordering::SeqCst) != transition_seq
+                    if st.is_quitting.load(Ordering::SeqCst)
+                        || st.window_transition_seq.load(Ordering::SeqCst) != transition_seq
                         || !st.window_visible.load(Ordering::SeqCst)
                     {
                         return;
@@ -1037,6 +1072,9 @@ fn unlock_normal_window_hints(app: &AppHandle, window: &tauri::WebviewWindow) {
 /// Punto único y centralizado para salir de Modo Píldora (botón expandir, Esc, bandeja o single-instance).
 fn exit_mini_pill_mode(app: &AppHandle, dismiss_splash: bool) -> Result<bool, String> {
     let state = app.state::<AppRuntimeState>();
+    if state.is_quitting.load(Ordering::SeqCst) {
+        return Ok(false);
+    }
     if state
         .pill_transitioning
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -1136,6 +1174,9 @@ fn exit_mini_pill_mode(app: &AppHandle, dismiss_splash: bool) -> Result<bool, St
 
 fn enter_mini_pill_mode(app: &AppHandle) -> Result<bool, String> {
     let state = app.state::<AppRuntimeState>();
+    if state.is_quitting.load(Ordering::SeqCst) {
+        return Ok(false);
+    }
     if state
         .pill_transitioning
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -1249,6 +1290,9 @@ fn apply_mini_pill_mode(app: &AppHandle, enabled: bool) -> Result<bool, String> 
 
 fn show_main_window(app: &AppHandle, dismiss_splash: bool) {
     let state = app.state::<AppRuntimeState>();
+    if state.is_quitting.load(Ordering::SeqCst) {
+        return;
+    }
     let now = now_epoch_ms();
     let prev_show = state.last_show_window_ms.load(Ordering::SeqCst);
     let already_visible = state.window_visible.load(Ordering::SeqCst)
@@ -1291,6 +1335,9 @@ fn show_main_window(app: &AppHandle, dismiss_splash: bool) {
 
 fn hide_main_window_to_tray(app: &AppHandle) {
     let state = app.state::<AppRuntimeState>();
+    if state.is_quitting.load(Ordering::SeqCst) {
+        return;
+    }
     state.window_transition_seq.fetch_add(1, Ordering::SeqCst);
     state.window_visible.store(false, Ordering::SeqCst);
 
@@ -1322,9 +1369,137 @@ fn hide_main_window_to_tray(app: &AppHandle) {
     );
 }
 
+fn clear_cached_tray_menu_items(state: &AppRuntimeState) {
+    if let Ok(mut g) = state.show_menu_item.try_lock() {
+        let _ = g.take();
+    }
+    if let Ok(mut g) = state.status_menu_item.try_lock() {
+        let _ = g.take();
+    }
+    if let Ok(mut g) = state.mini_pill_menu_item.try_lock() {
+        let _ = g.take();
+    }
+    if let Ok(mut g) = state.mode_quiet_item.try_lock() {
+        let _ = g.take();
+    }
+    if let Ok(mut g) = state.mode_balanced_item.try_lock() {
+        let _ = g.take();
+    }
+    if let Ok(mut g) = state.mode_turbo_item.try_lock() {
+        let _ = g.take();
+    }
+    if let Ok(mut g) = state.battery_limit_item.try_lock() {
+        let _ = g.take();
+    }
+    if let Ok(mut g) = state.fan_auto_item.try_lock() {
+        let _ = g.take();
+    }
+    if let Ok(mut g) = state.fan_max_item.try_lock() {
+        let _ = g.take();
+    }
+    if let Ok(mut g) = state.record_toggle_item.try_lock() {
+        let _ = g.take();
+    }
+    if let Ok(mut g) = state.replay_save_item.try_lock() {
+        let _ = g.take();
+    }
+    if let Ok(mut g) = state.quit_menu_item.try_lock() {
+        let _ = g.take();
+    }
+    if let Ok(mut g) = state.tray_menu.try_lock() {
+        let _ = g.take();
+    }
+}
+
 pub(crate) fn cleanup_system_tray(app: &AppHandle) {
+    let state = app.state::<AppRuntimeState>();
+    clear_cached_tray_menu_items(&state);
     if let Some(tray) = app.remove_tray_by_id(TRAY_ID) {
         drop(tray);
+    }
+}
+
+/// Ejecuta la limpieza bloqueante (parar curva térmica, restaurar `fan-auto` vía helper si aplica
+/// y detener grabador/replay) fuera del hilo principal con un presupuesto máximo acotado (`<= 1.6 s`).
+fn run_exit_teardown_bounded(app: &AppHandle, max_wait: Duration) {
+    request_fan_shutdown();
+    let state = app.state::<AppRuntimeState>();
+    if state.teardown_completed.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    let app_for_rec = app.clone();
+    let (tx, rx) = std::sync::mpsc::sync_channel::<()>(1);
+    let spawned = std::thread::Builder::new()
+        .name("km-exit-teardown".to_string())
+        .spawn(move || {
+            let fan_join = std::thread::Builder::new()
+                .name("km-fan-exit".to_string())
+                .spawn(|| {
+                    teardown_fan_control_on_exit_blocking(QUIT_FAN_RESTORE_TIMEOUT);
+                })
+                .ok();
+
+            app_for_rec
+                .state::<RecorderState>()
+                .shutdown_for_exit_bounded(QUIT_RECORDER_TIMEOUT);
+
+            if let Some(h) = fan_join {
+                let _ = h.join();
+            }
+            let _ = tx.send(());
+        })
+        .is_ok();
+
+    if spawned {
+        let _ = rx.recv_timeout(max_wait);
+    }
+}
+
+/// Inicia el cierre limpio desde la bandeja sin bloquear jamás el callback GTK/D-Bus de `on_menu_event`:
+/// 1) Activa `is_quitting` y `FAN_SHUTDOWN_REQUESTED` de inmediato con operaciones atómicas sin `Mutex`.
+/// 2) Ejecuta la limpieza térmica y de grabación en un hilo dedicado con timeout corto (`<= 1.6 s`).
+/// 3) Despacha al bucle principal GTK libre la destrucción del tray icon, ventana oculta y `app.exit(0)`.
+fn initiate_clean_quit(app: &AppHandle) {
+    request_fan_shutdown();
+    let state = app.state::<AppRuntimeState>();
+    if !try_mark_quitting(&state.is_quitting) {
+        return;
+    }
+    state.window_transition_seq.fetch_add(1, Ordering::SeqCst);
+
+    let app_clone = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("km-quit-coordinator".to_string())
+        .spawn(move || {
+            run_exit_teardown_bounded(&app_clone, QUIT_TEARDOWN_TIMEOUT);
+
+            let app_main = app_clone.clone();
+            let dispatched = app_clone
+                .run_on_main_thread(move || {
+                    cleanup_system_tray(&app_main);
+                    if let Some(window) = app_main.get_webview_window("main") {
+                        let _ = window.destroy();
+                    }
+                    app_main.exit(0);
+                })
+                .is_ok();
+
+            if !dispatched {
+                cleanup_system_tray(&app_clone);
+                app_clone.exit(0);
+            }
+
+            // Salvaguarda final si WebKitGTK/Wayland retuviera destructores tras `app.exit(0)`,
+            // evitando procesos congelados que bloqueen `tauri-plugin-single-instance` o KWin.
+            std::thread::sleep(Duration::from_millis(QUIT_FORCE_EXIT_GRACE_MS));
+            std::process::exit(0);
+        })
+        .is_ok();
+
+    if !spawned {
+        cleanup_system_tray(app);
+        app.exit(0);
     }
 }
 
@@ -1363,6 +1538,14 @@ fn spawn_thermal_safety_watchdog_loop(app: AppHandle) {
 
             loop {
                 std::thread::sleep(Duration::from_secs(2));
+                if is_fan_shutdown_requested()
+                    || app
+                        .state::<AppRuntimeState>()
+                        .is_quitting
+                        .load(Ordering::SeqCst)
+                {
+                    break;
+                }
                 tick_idx = tick_idx.wrapping_add(1);
 
                 if resolve_acer_sense_dir().is_none() || !can_run_noninteractive_helper() {
@@ -1509,6 +1692,14 @@ fn spawn_fan_curve_engine_loop(app: AppHandle) {
 
         loop {
             ticker.tick().await;
+            if is_fan_shutdown_requested()
+                || app
+                    .state::<AppRuntimeState>()
+                    .is_quitting
+                    .load(Ordering::SeqCst)
+            {
+                break;
+            }
             if !is_arbiter_in_curve_mode() {
                 continue;
             }
@@ -1590,6 +1781,13 @@ fn spawn_daily_driver_loop(app: AppHandle) {
 
         loop {
             ticker.tick().await;
+            if app
+                .state::<AppRuntimeState>()
+                .is_quitting
+                .load(Ordering::SeqCst)
+            {
+                break;
+            }
             tick_idx = tick_idx.wrapping_add(1);
 
             // 1. Cada ~6 s: actualización perezosa de bandeja (0% CPU WebView, nunca despierta dGPU)
@@ -2499,9 +2697,7 @@ fn setup_system_tray(app: &tauri::App, initial_hw: &HardwareState) -> tauri::Res
                 });
             }
             "tray_quit" => {
-                app.state::<RecorderState>().shutdown_all_blocking();
-                cleanup_system_tray(app);
-                app.exit(0);
+                initiate_clean_quit(app);
             }
             _ => {}
         })
@@ -2551,6 +2747,13 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if app
+                .state::<AppRuntimeState>()
+                .is_quitting
+                .load(Ordering::SeqCst)
+            {
+                return;
+            }
             if !should_start_minimized_from_args(args.iter().skip(1)) {
                 show_main_window(app, true);
             }
@@ -2629,14 +2832,22 @@ pub fn run() {
                 tauri::WindowEvent::CloseRequested { api, .. } => {
                     let app = window.app_handle();
                     let state = app.state::<AppRuntimeState>();
-                    if state.minimize_to_tray_on_close.load(Ordering::Relaxed) {
+                    let minimize_to_tray = state.minimize_to_tray_on_close.load(Ordering::SeqCst);
+                    let quitting = state.is_quitting.load(Ordering::SeqCst);
+                    if should_intercept_close_to_tray(minimize_to_tray, quitting) {
                         api.prevent_close();
                         hide_main_window_to_tray(app);
+                    } else {
+                        request_fan_shutdown();
+                        state.is_quitting.store(true, Ordering::SeqCst);
                     }
                 }
                 tauri::WindowEvent::Focused(true) => {
                     let app = window.app_handle();
                     let state = app.state::<AppRuntimeState>();
+                    if state.is_quitting.load(Ordering::SeqCst) {
+                        return;
+                    }
                     state.window_visible.store(true, Ordering::Relaxed);
                     update_tray_menu_labels(&state);
 
@@ -2720,11 +2931,26 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Klementine application");
 
-    app.run(|app_handle, event| {
-        if let tauri::RunEvent::Exit = event {
-            app_handle.state::<RecorderState>().shutdown_all_blocking();
+    app.run(|app_handle, event| match event {
+        tauri::RunEvent::ExitRequested { .. } => {
+            // Jamás interceptar con `api.prevent_exit()`: garantiza que un cierre real desde bandeja
+            // o ventana marque `is_quitting` y finalice limpiamente sin volver a ocultarse.
+            request_fan_shutdown();
+            app_handle
+                .state::<AppRuntimeState>()
+                .is_quitting
+                .store(true, Ordering::SeqCst);
+        }
+        tauri::RunEvent::Exit => {
+            request_fan_shutdown();
+            app_handle
+                .state::<AppRuntimeState>()
+                .is_quitting
+                .store(true, Ordering::SeqCst);
+            run_exit_teardown_bounded(app_handle, QUIT_TEARDOWN_TIMEOUT);
             cleanup_system_tray(app_handle);
         }
+        _ => {}
     });
 }
 
@@ -2920,5 +3146,35 @@ mod tests {
                 position: Some(PhysicalPosition::new(40, 30)),
             }
         );
+    }
+
+    #[test]
+    fn quit_flag_prevents_close_requested_from_rehiding_window_and_is_idempotent() {
+        let is_quitting = AtomicBool::new(false);
+
+        // 1. Clicking `×` while minimize_to_tray_on_close is enabled intercepts close to hide to tray
+        assert!(should_intercept_close_to_tray(
+            true,
+            is_quitting.load(Ordering::SeqCst)
+        ));
+        assert!(!should_intercept_close_to_tray(
+            false,
+            is_quitting.load(Ordering::SeqCst)
+        ));
+
+        // 2. Clicking tray `Salir` atomically transitions `is_quitting` once (idempotent under repeat clicks)
+        assert!(try_mark_quitting(&is_quitting));
+        assert!(is_quitting.load(Ordering::SeqCst));
+        assert!(!try_mark_quitting(&is_quitting));
+
+        // 3. Once `is_quitting` is active, `CloseRequested` never intercepts real application shutdown
+        assert!(!should_intercept_close_to_tray(
+            true,
+            is_quitting.load(Ordering::SeqCst)
+        ));
+        assert!(!should_intercept_close_to_tray(
+            false,
+            is_quitting.load(Ordering::SeqCst)
+        ));
     }
 }
