@@ -30,7 +30,7 @@ use fan_arbiter::{
     apply_arbiter_mode_blocking, cancel_fan_preview, emit_fan_arbiter_update,
     get_fan_arbiter_state, is_arbiter_in_curve_mode, is_fan_shutdown_requested, preview_fan_speed,
     request_fan_shutdown, save_fan_curve_config, set_fan_arbiter_mode, step_user_curve_blocking,
-    teardown_fan_control_on_exit_blocking, FanArbiterMode, ManualFanPreset,
+    teardown_fan_control_on_exit_blocking, with_curve_write_gate, FanArbiterMode, ManualFanPreset,
 };
 use feedback::submit_feedback;
 use hardware::{
@@ -459,6 +459,7 @@ struct AppRuntimeState {
     last_fan_mode: Mutex<FanModeId>,
     last_max_fan: AtomicBool,
     last_battery_limiter: AtomicBool,
+    last_hardware_state: Mutex<HardwareState>,
     app_lang: AtomicU8,
     tray_recording_active: AtomicBool,
     tray_replay_active: AtomicBool,
@@ -536,6 +537,7 @@ impl AppRuntimeState {
             last_fan_mode: Mutex::new(initial_hw.fan_mode),
             last_max_fan: AtomicBool::new(initial_hw.max_fan),
             last_battery_limiter: AtomicBool::new(initial_hw.battery_limiter),
+            last_hardware_state: Mutex::new(initial_hw.clone()),
             app_lang: AtomicU8::new(initial_lang as u8),
             tray_recording_active: AtomicBool::new(false),
             tray_replay_active: AtomicBool::new(false),
@@ -754,6 +756,14 @@ fn update_tray_menu_labels(state: &AppRuntimeState) {
     }
 }
 
+fn schedule_tray_menu_label_update(app: &AppHandle) {
+    let app = app.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppRuntimeState>();
+        update_tray_menu_labels(&state);
+    });
+}
+
 fn refresh_tray_tooltip_from_state(app: &AppHandle) {
     let state = app.state::<AppRuntimeState>();
     if state.is_quitting.load(Ordering::SeqCst) {
@@ -915,6 +925,9 @@ pub(crate) fn apply_hardware_state_to_runtime(app: &AppHandle, hw: &HardwareStat
     state
         .last_battery_limiter
         .store(hw.battery_limiter, Ordering::Relaxed);
+    if let Ok(mut cached) = state.last_hardware_state.lock() {
+        *cached = hw.clone();
+    }
 
     update_tray_menu_labels(&state);
     refresh_tray_tooltip_from_state(app);
@@ -944,7 +957,7 @@ fn is_main_window_effectively_visible(app: &AppHandle) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn ensure_gtk_children_interactive_and_focus(widget: &gtk::Widget) {
+fn ensure_gtk_children_interactive(widget: &gtk::Widget) {
     use gtk::prelude::{Cast, ContainerExt, WidgetExt};
 
     widget.set_sensitive(true);
@@ -954,10 +967,8 @@ fn ensure_gtk_children_interactive_and_focus(widget: &gtk::Widget) {
 
     if let Ok(container) = widget.clone().downcast::<gtk::Container>() {
         for child in container.children() {
-            ensure_gtk_children_interactive_and_focus(&child);
+            ensure_gtk_children_interactive(&child);
         }
-    } else if widget.can_focus() {
-        widget.grab_focus();
     }
 }
 
@@ -967,13 +978,16 @@ fn present_window_reliably(
     first_show: bool,
     transition_seq: u64,
 ) {
-    let _ = window.set_skip_taskbar(false);
-    let _ = window.unminimize();
-    let _ = window.show();
-    if first_show {
-        let _ = window.maximize();
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = window.set_skip_taskbar(false);
+        let _ = window.unminimize();
+        let _ = window.show();
+        if first_show {
+            let _ = window.maximize();
+        }
+        let _ = window.set_focus();
     }
-    let _ = window.set_focus();
 
     #[cfg(target_os = "linux")]
     {
@@ -1004,11 +1018,11 @@ fn present_window_reliably(
                 if !gtk_win.is_realized() {
                     gtk_win.realize();
                 }
-                // En Wayland (KDE Plasma 6), restaurar tras hide() requiere reactivar sensibilidad,
-                // visibilidad y foco del contenedor interno (WebKitWebView) para evitar ventana «sorda».
+                // En Wayland (KDE Plasma 6), restaurar tras hide() requiere reactivar sensibilidad
+                // y visibilidad del contenedor interno (WebKitWebView) para recuperar la superficie.
                 gtk_win.show();
                 for child in gtk_win.children() {
-                    ensure_gtk_children_interactive_and_focus(&child);
+                    ensure_gtk_children_interactive(&child);
                 }
                 gtk_win.deiconify();
                 if first_show {
@@ -1016,47 +1030,38 @@ fn present_window_reliably(
                 }
                 gtk_win.present();
                 gtk_win.queue_draw();
-
-                let app_after = app_clone.clone();
-                let win_after = win_clone.clone();
-                let gtk_after = gtk_win.clone();
-                gtk::glib::timeout_add_local_once(Duration::from_millis(65), move || {
-                    let st = app_after.state::<AppRuntimeState>();
-                    if st.is_quitting.load(Ordering::SeqCst)
-                        || st.window_transition_seq.load(Ordering::SeqCst) != transition_seq
-                        || !st.window_visible.load(Ordering::SeqCst)
-                    {
-                        return;
-                    }
-                    gtk_after.set_sensitive(true);
-                    gtk_after.deiconify();
-                    if first_show && !gtk_after.is_maximized() {
-                        gtk_after.maximize();
-                    }
-                    for child in gtk_after.children() {
-                        ensure_gtk_children_interactive_and_focus(&child);
-                    }
-                    gtk_after.present();
-                    gtk_after.queue_draw();
-                    let _ = win_after.set_focus();
-                });
             }
         });
     }
 }
 
 fn unlock_normal_window_hints(app: &AppHandle, window: &tauri::WebviewWindow) {
-    let _ = window.set_always_on_top(false);
-    let _ = window.set_max_size(None::<Size>);
-    let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(
-        NORMAL_MIN_WIDTH,
-        NORMAL_MIN_HEIGHT,
-    ))));
-    let _ = window.set_resizable(true);
-    let _ = window.set_maximizable(true);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = window.set_always_on_top(false);
+        let _ = window.set_max_size(None::<Size>);
+        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(
+            NORMAL_MIN_WIDTH,
+            NORMAL_MIN_HEIGHT,
+        ))));
+        let _ = window.set_resizable(true);
+        let _ = window.set_maximizable(true);
+    }
 
     #[cfg(target_os = "linux")]
     {
+        let window_for_hints = window.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = window_for_hints.set_always_on_top(false);
+            let _ = window_for_hints.set_max_size(None::<Size>);
+            let _ = window_for_hints.set_min_size(Some(Size::Logical(LogicalSize::new(
+                NORMAL_MIN_WIDTH,
+                NORMAL_MIN_HEIGHT,
+            ))));
+            let _ = window_for_hints.set_resizable(true);
+            let _ = window_for_hints.set_maximizable(true);
+        });
+
         let win_clone = window.clone();
         let _ = app.run_on_main_thread(move || {
             use gtk::prelude::{GtkWindowExt, WidgetExt};
@@ -1316,7 +1321,7 @@ fn show_main_window(app: &AppHandle, dismiss_splash: bool) {
     let seq = state.window_transition_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let first_show = !state.window_ever_shown.swap(true, Ordering::SeqCst);
     state.window_visible.store(true, Ordering::SeqCst);
-    update_tray_menu_labels(&state);
+    schedule_tray_menu_label_update(app);
 
     unlock_normal_window_hints(app, &window);
     present_window_reliably(app, &window, first_show, seq);
@@ -1342,7 +1347,6 @@ fn hide_main_window_to_tray(app: &AppHandle) {
     state.window_visible.store(false, Ordering::SeqCst);
 
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_skip_taskbar(true);
         #[cfg(target_os = "linux")]
         {
             let win_clone = window.clone();
@@ -1358,11 +1362,12 @@ fn hide_main_window_to_tray(app: &AppHandle) {
         }
         #[cfg(not(target_os = "linux"))]
         {
+            let _ = window.set_skip_taskbar(true);
             let _ = window.hide();
         }
     }
 
-    update_tray_menu_labels(&state);
+    schedule_tray_menu_label_update(app);
     let _ = app.emit(
         "klementine://window-visibility",
         WindowVisibilityEvent { visible: false },
@@ -1535,6 +1540,8 @@ fn spawn_thermal_safety_watchdog_loop(app: AppHandle) {
                 .into_iter()
                 .find(|g| g.kind == "dedicated");
             let mut tick_idx: u64 = 0;
+            let mut last_fan_sample = Instant::now() - Duration::from_secs(5);
+            let mut cached_fans_rpm = Vec::new();
 
             loop {
                 std::thread::sleep(Duration::from_secs(2));
@@ -1552,8 +1559,26 @@ fn spawn_thermal_safety_watchdog_loop(app: AppHandle) {
                     continue;
                 }
 
-                let hw = read_hardware_state();
-                let fans_rpm = read_fans_rpm(true);
+                let visible = is_main_window_effectively_visible(&app);
+                if visible && last_fan_sample.elapsed() >= Duration::from_secs(5) {
+                    cached_fans_rpm = read_fans_rpm(true);
+                    last_fan_sample = Instant::now();
+                    let hardware = read_hardware_state();
+                    if let Ok(mut cached) = app
+                        .state::<AppRuntimeState>()
+                        .last_hardware_state
+                        .lock()
+                    {
+                        *cached = hardware;
+                    }
+                }
+                let hw = app
+                    .state::<AppRuntimeState>()
+                    .last_hardware_state
+                    .lock()
+                    .map(|cached| cached.clone())
+                    .unwrap_or_else(|poisoned| poisoned.into_inner().clone());
+                let fans_rpm = cached_fans_rpm.clone();
                 let cpu_temp_c = read_quick_cpu_temp_c();
 
                 let wd_currently_active = shared_thermal_watchdog()
@@ -1577,6 +1602,7 @@ fn spawn_thermal_safety_watchdog_loop(app: AppHandle) {
                 };
 
                 let now_ms = boot_instant.elapsed().as_millis() as u64;
+                let max_temp_c = cpu_temp_c.max(gpu_temp_c);
                 let action = shared_thermal_watchdog()
                     .lock()
                     .ok()
@@ -1590,13 +1616,23 @@ fn spawn_thermal_safety_watchdog_loop(app: AppHandle) {
                             logical_target,
                         )
                     });
+                let write_watchdog_floor = |floor_pct| {
+                    if is_arbiter_in_curve_mode() {
+                        with_curve_write_gate([floor_pct, floor_pct], max_temp_c, |[cpu, _]| {
+                            apply_watchdog_floor_blocking(cpu)
+                        })
+                        .is_ok_and(|(_, written)| written)
+                    } else {
+                        apply_watchdog_floor_blocking(floor_pct).is_ok()
+                    }
+                };
 
                 match action {
                     Some(WatchdogAction::Activate {
                         floor_pct,
                         alert_message,
                     }) => {
-                        if apply_watchdog_floor_blocking(floor_pct).is_ok() {
+                        if write_watchdog_floor(floor_pct) {
                             let updated = read_hardware_state();
                             apply_hardware_state_to_runtime(&app, &updated);
                             let _ = app.emit("klementine://hardware-changed", updated);
@@ -1622,7 +1658,7 @@ fn spawn_thermal_safety_watchdog_loop(app: AppHandle) {
                         }
                     }
                     Some(WatchdogAction::Escalate { floor_pct }) => {
-                        if apply_watchdog_floor_blocking(floor_pct).is_ok() {
+                        if write_watchdog_floor(floor_pct) {
                             let updated = read_hardware_state();
                             apply_hardware_state_to_runtime(&app, &updated);
                             let _ = app.emit("klementine://hardware-changed", updated);
@@ -1640,8 +1676,26 @@ fn spawn_thermal_safety_watchdog_loop(app: AppHandle) {
                     }
                     Some(WatchdogAction::Release { restore_target }) => {
                         let res = match restore_target {
-                            SavedFanTarget::Auto => apply_safe_auto_fans_blocking("balanced"),
-                            SavedFanTarget::Manual([c, g]) => apply_manual_fans_blocking(c, g),
+                            SavedFanTarget::Auto => {
+                                let result = apply_safe_auto_fans_blocking("balanced");
+                                if result.is_ok() {
+                                    fan_arbiter::reset_curve_write_gate();
+                                }
+                                result
+                            }
+                            SavedFanTarget::Manual([c, g]) if is_arbiter_in_curve_mode() => {
+                                with_curve_write_gate([c, g], max_temp_c, |[cpu, gpu]| {
+                                    apply_manual_fans_blocking(cpu, gpu)
+                                })
+                                .map(|_| ())
+                            }
+                            SavedFanTarget::Manual([c, g]) => {
+                                let result = apply_manual_fans_blocking(c, g);
+                                if result.is_ok() {
+                                    fan_arbiter::reset_curve_write_gate();
+                                }
+                                result
+                            }
                         };
                         if res.is_ok() {
                             let updated = read_hardware_state();
@@ -1706,10 +1760,17 @@ fn spawn_fan_curve_engine_loop(app: AppHandle) {
 
             let now_ms = boot_instant.elapsed().as_millis() as u64;
             let gpu_clone = dedicated_gpu.clone();
+            let include_snapshot = is_main_window_effectively_visible(&app);
             let stepped = tauri::async_runtime::spawn_blocking(move || {
                 let cpu_temp_c = read_quick_cpu_temp_c();
                 let (gpu_temp_c, dgpu_suspended) = read_quick_dgpu_temp_if_awake(gpu_clone.as_ref());
-                step_user_curve_blocking(now_ms, cpu_temp_c, gpu_temp_c, dgpu_suspended)
+                step_user_curve_blocking(
+                    now_ms,
+                    cpu_temp_c,
+                    gpu_temp_c,
+                    dgpu_suspended,
+                    include_snapshot,
+                )
             })
             .await
             .ok()
@@ -2220,42 +2281,45 @@ fn resize_mini_pill(app: AppHandle, width: f64, height: f64) -> Result<(), Strin
 }
 
 #[tauri::command]
-fn update_tray_status(
+async fn update_tray_status(
     app: AppHandle,
     cpu_temp_c: Option<f32>,
     gpu_temp_c: Option<f32>,
     dgpu_suspended: bool,
     paused: bool,
     profile_label: Option<String>,
-    state: State<'_, AppRuntimeState>,
 ) {
-    state.monitoring_paused.store(paused, Ordering::Relaxed);
-    state
-        .last_dgpu_suspended
-        .store(dgpu_suspended, Ordering::Relaxed);
-    if cpu_temp_c.is_some_and(|t| t.is_finite() && t > 0.0) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppRuntimeState>();
+        state.monitoring_paused.store(paused, Ordering::Relaxed);
         state
-            .last_temp_sample_ms
-            .store(now_epoch_ms(), Ordering::Relaxed);
-    }
+            .last_dgpu_suspended
+            .store(dgpu_suspended, Ordering::Relaxed);
+        if cpu_temp_c.is_some_and(|t| t.is_finite() && t > 0.0) {
+            state
+                .last_temp_sample_ms
+                .store(now_epoch_ms(), Ordering::Relaxed);
+        }
 
-    if let Ok(mut guard) = state.last_cpu_temp_c.lock() {
-        *guard = cpu_temp_c;
-    }
-    if let Ok(mut guard) = state.last_gpu_temp_c.lock() {
-        *guard = gpu_temp_c;
-    }
-    if let Some(label) = profile_label {
-        let trimmed = label.trim();
-        if !trimmed.is_empty() {
-            if let Ok(mut guard) = state.last_profile_label.lock() {
-                *guard = trimmed.to_string();
+        if let Ok(mut guard) = state.last_cpu_temp_c.lock() {
+            *guard = cpu_temp_c;
+        }
+        if let Ok(mut guard) = state.last_gpu_temp_c.lock() {
+            *guard = gpu_temp_c;
+        }
+        if let Some(label) = profile_label {
+            let trimmed = label.trim();
+            if !trimmed.is_empty() {
+                if let Ok(mut guard) = state.last_profile_label.lock() {
+                    *guard = trimmed.to_string();
+                }
             }
         }
-    }
 
-    update_tray_menu_labels(&state);
-    refresh_tray_tooltip_from_state(&app);
+        update_tray_menu_labels(&state);
+        refresh_tray_tooltip_from_state(&app);
+    })
+    .await;
 }
 
 #[tauri::command]
@@ -2849,7 +2913,7 @@ pub fn run() {
                         return;
                     }
                     state.window_visible.store(true, Ordering::Relaxed);
-                    update_tray_menu_labels(&state);
+                    schedule_tray_menu_label_update(app);
 
                     let now = now_epoch_ms();
                     let prev = state.last_focus_sync_ms.load(Ordering::Relaxed);

@@ -44,7 +44,10 @@ pub const MIN_EC_UNSAFE_PCT: u8 = 25;
 pub const HIGH_TEMP_SAFETY_C: f32 = 85.0;
 pub const HIGH_TEMP_SAFETY_FLOOR_PCT: u8 = 85;
 pub const EMERGENCY_TEMP_SAFETY_C: f32 = 92.0;
-pub const CURVE_WRITE_DEADBAND_PCT: u8 = 3;
+pub const CURVE_WRITE_COOLDOWN_MS: u64 = 30_000;
+pub const CURVE_WRITE_BYPASS_TEMP_C: f32 = 72.0;
+pub const CURVE_IDLE_FLAT_TEMP_C: f32 = 60.0;
+pub const CURVE_TARGET_STEP_PCT: u8 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,11 +85,11 @@ pub struct FanCurveConfig {
 }
 
 fn default_hysteresis_c() -> u8 {
-    4
+    5
 }
 
 fn default_smoothing_secs() -> u8 {
-    3
+    7
 }
 
 pub fn default_points_for_preset(preset: FanCurvePresetId) -> Vec<FanCurvePoint> {
@@ -130,16 +133,8 @@ impl Default for FanCurveConfig {
 }
 
 pub fn sanitize_curve_config(raw: FanCurveConfig) -> FanCurveConfig {
-    let hysteresis_c = match raw.hysteresis_c {
-        0..=2 => 2,
-        3..=5 => 4,
-        _ => 6,
-    };
-    let smoothing_secs = match raw.smoothing_secs {
-        0..=1 => 0,
-        2..=4 => 3,
-        _ => 6,
-    };
+    let hysteresis_c = 5;
+    let smoothing_secs = raw.smoothing_secs.clamp(6, 8);
 
     let mut pts: Vec<FanCurvePoint> = if raw.points.len() >= 2 {
         raw.points
@@ -358,6 +353,7 @@ pub struct CurveStepDecision {
 pub struct CurveRuntimeTracker {
     samples: VecDeque<(u64, f32)>,
     last_applied_pct: Option<u8>,
+    last_applied_pair: Option<[u8; 2]>,
 }
 
 impl CurveRuntimeTracker {
@@ -365,16 +361,24 @@ impl CurveRuntimeTracker {
         Self {
             samples: VecDeque::with_capacity(12),
             last_applied_pct: None,
+            last_applied_pair: None,
         }
     }
 
     pub fn reset(&mut self) {
         self.samples.clear();
         self.last_applied_pct = None;
+        self.last_applied_pair = None;
     }
 
     pub fn set_applied_pct(&mut self, pct: u8) {
         self.last_applied_pct = Some(pct);
+        self.last_applied_pair = Some([pct, pct]);
+    }
+
+    pub fn mark_applied(&mut self, pair: [u8; 2]) {
+        self.last_applied_pct = Some(pair[0].max(pair[1]));
+        self.last_applied_pair = Some(pair);
     }
 
     pub fn last_applied_pct(&self) -> Option<u8> {
@@ -398,7 +402,7 @@ impl CurveRuntimeTracker {
             return clamped_temp;
         }
 
-        // Retiene muestras dentro de la ventana temporal configurada (3s o 6s)
+        // Retiene muestras dentro de la ventana temporal configurada (6-8 s).
         let cutoff = now_ms.saturating_sub(window_ms);
         while self.samples.len() > 1 {
             if let Some(&(ts, _)) = self.samples.front() {
@@ -460,29 +464,23 @@ impl CurveRuntimeTracker {
             }
         };
 
-        let target_pct = apply_safety_floor(hysteresis_applied, raw_max_temp_c, ec_zero_unsafe);
-
-        let should_write = match self.last_applied_pct {
-            None => true,
-            Some(prev) => {
-                if raw_max_temp_c >= HIGH_TEMP_SAFETY_C && target_pct > prev {
-                    true
-                } else if target_pct == 100 && prev < 100 {
-                    true
-                } else {
-                    target_pct.abs_diff(prev) >= CURVE_WRITE_DEADBAND_PCT
-                }
-            }
+        let curve_pct = apply_safety_floor(hysteresis_applied, raw_max_temp_c, ec_zero_unsafe);
+        let quantized_pct = quantize_curve_pct(curve_pct);
+        let gpu_below_idle_floor =
+            dgpu_suspended || (valid_gpu > 0.0 && valid_gpu < CURVE_IDLE_FLAT_TEMP_C);
+        let below_idle_floor = valid_cpu < CURVE_IDLE_FLAT_TEMP_C && gpu_below_idle_floor;
+        let target_pct = if below_idle_floor {
+            self.last_applied_pct.unwrap_or(quantized_pct)
+        } else {
+            quantized_pct
         };
-
-        if should_write {
-            self.last_applied_pct = Some(target_pct);
-        }
+        let target_changed = self.last_applied_pair != Some([target_pct, target_pct]);
+        let should_write = target_changed && !below_idle_floor;
 
         CurveStepDecision {
             raw_max_temp_c,
             smoothed_temp_c,
-            target_pct: self.last_applied_pct.unwrap_or(target_pct),
+            target_pct,
             should_write,
         }
     }
@@ -693,6 +691,90 @@ impl FanArbiterState {
 fn fan_apply_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
+}
+
+#[derive(Default)]
+struct CurveWriteGate {
+    last_target: Option<[u8; 2]>,
+    last_write_at: Option<Instant>,
+}
+
+fn shared_curve_write_gate() -> &'static Mutex<CurveWriteGate> {
+    static GATE: OnceLock<Mutex<CurveWriteGate>> = OnceLock::new();
+    GATE.get_or_init(|| Mutex::new(CurveWriteGate::default()))
+}
+
+fn quantize_curve_pct(percent: u8) -> u8 {
+    (((percent as u16 + (CURVE_TARGET_STEP_PCT as u16 / 2)) / CURVE_TARGET_STEP_PCT as u16
+        * CURVE_TARGET_STEP_PCT as u16)
+        .clamp(MIN_SAFE_CURVE_PCT as u16, 100)) as u8
+}
+
+fn curve_write_allowed(
+    previous: Option<[u8; 2]>,
+    target: [u8; 2],
+    cooldown_elapsed: bool,
+    max_temp_c: f32,
+) -> bool {
+    let Some(previous) = previous else {
+        return true;
+    };
+    if target == previous {
+        return false;
+    }
+    if cooldown_elapsed {
+        return true;
+    }
+    let only_increases = target[0] >= previous[0]
+        && target[1] >= previous[1]
+        && (target[0] > previous[0] || target[1] > previous[1]);
+    max_temp_c.is_finite() && max_temp_c > CURVE_WRITE_BYPASS_TEMP_C && only_increases
+}
+
+pub fn reset_curve_write_gate() {
+    if let Ok(mut gate) = shared_curve_write_gate().lock() {
+        *gate = CurveWriteGate::default();
+    }
+}
+
+pub fn with_curve_write_gate<F>(
+    requested: [u8; 2],
+    max_temp_c: f32,
+    write: F,
+) -> Result<([u8; 2], bool), String>
+where
+    F: FnOnce([u8; 2]) -> Result<(), String>,
+{
+    let target = [
+        quantize_curve_pct(requested[0]),
+        quantize_curve_pct(requested[1]),
+    ];
+    let mut gate = shared_curve_write_gate()
+        .lock()
+        .map_err(|_| "Error interno accediendo al bloqueo de escritura de la curva.".to_string())?;
+
+    if let Some(previous) = gate.last_target {
+        let cooldown_elapsed = gate
+            .last_write_at
+            .is_none_or(|last| last.elapsed() >= Duration::from_millis(CURVE_WRITE_COOLDOWN_MS));
+        if !curve_write_allowed(Some(previous), target, cooldown_elapsed, max_temp_c) {
+            return Ok((previous, false));
+        }
+    }
+
+    write(target)?;
+    gate.last_target = Some(target);
+    gate.last_write_at = Some(Instant::now());
+    Ok((target, true))
+}
+
+fn apply_curve_target_blocking(
+    requested_pct: u8,
+    max_temp_c: f32,
+) -> Result<([u8; 2], bool), String> {
+    with_curve_write_gate([requested_pct, requested_pct], max_temp_c, |[cpu, gpu]| {
+        apply_fan_pct_any_backend_blocking(cpu, gpu)
+    })
 }
 
 fn cached_dedicated_gpu() -> Option<&'static DetectedGpu> {
@@ -916,6 +998,7 @@ fn fallback_sysfs_classify(
 }
 
 pub fn sync_arbiter_from_power_mode(mode: PowerModeId) {
+    reset_curve_write_gate();
     if let Ok(mut guard) = shared_fan_arbiter().lock() {
         match mode {
             PowerModeId::Quiet | PowerModeId::Balanced => {
@@ -935,6 +1018,7 @@ pub fn sync_arbiter_from_power_mode(mode: PowerModeId) {
 }
 
 pub fn sync_arbiter_from_manual_pair(cpu_pct: u8, gpu_pct: u8) {
+    reset_curve_write_gate();
     if let Ok(mut guard) = shared_fan_arbiter().lock() {
         if cpu_pct == 0 && gpu_pct == 0 {
             guard.transition_mode(FanArbiterMode::Auto, None);
@@ -1040,6 +1124,7 @@ pub fn apply_arbiter_mode_blocking(
         FanArbiterMode::Auto => {
             record_watchdog_user_intent(SavedFanTarget::Auto);
             apply_fan_auto_any_backend_blocking("balanced")?;
+            reset_curve_write_gate();
             if let Ok(mut guard) = shared_fan_arbiter().lock() {
                 guard.transition_mode(FanArbiterMode::Auto, None);
             }
@@ -1047,6 +1132,7 @@ pub fn apply_arbiter_mode_blocking(
         FanArbiterMode::MaxFan => {
             record_watchdog_user_intent(SavedFanTarget::Manual([100, 100]));
             apply_fan_pct_any_backend_blocking(100, 100)?;
+            reset_curve_write_gate();
             if let Ok(mut guard) = shared_fan_arbiter().lock() {
                 guard.transition_mode(FanArbiterMode::MaxFan, Some([100, 100]));
             }
@@ -1059,6 +1145,7 @@ pub fn apply_arbiter_mode_blocking(
             };
             record_watchdog_user_intent(SavedFanTarget::Manual([safe_pct, safe_pct]));
             apply_fan_pct_any_backend_blocking(safe_pct, safe_pct)?;
+            reset_curve_write_gate();
             if let Ok(mut guard) = shared_fan_arbiter().lock() {
                 guard.transition_mode(
                     FanArbiterMode::Manual {
@@ -1085,15 +1172,14 @@ pub fn apply_arbiter_mode_blocking(
                 &curve_cfg,
                 ec_unsafe,
             );
-            record_watchdog_user_intent(SavedFanTarget::Manual([
-                decision.target_pct,
-                decision.target_pct,
-            ]));
-            apply_fan_pct_any_backend_blocking(decision.target_pct, decision.target_pct)?;
+            let (applied_pair, _) =
+                apply_curve_target_blocking(decision.target_pct, decision.raw_max_temp_c)?;
+            record_watchdog_user_intent(SavedFanTarget::Manual(applied_pair));
+            tracker.mark_applied(applied_pair);
 
             if let Ok(mut guard) = shared_fan_arbiter().lock() {
                 guard.mode = FanArbiterMode::Curve;
-                guard.last_written_pct = Some([decision.target_pct, decision.target_pct]);
+                guard.last_written_pct = Some(applied_pair);
                 guard.curve_tracker = tracker;
                 guard.last_eval_temp_c = Some(decision.raw_max_temp_c);
                 guard.preview_active = false;
@@ -1114,6 +1200,7 @@ pub fn step_user_curve_blocking(
     cpu_temp_c: f32,
     gpu_temp_c: f32,
     dgpu_suspended: bool,
+    include_snapshot: bool,
 ) -> Option<FanArbiterSnapshot> {
     if is_fan_shutdown_requested() {
         return None;
@@ -1160,18 +1247,21 @@ pub fn step_user_curve_blocking(
         return None;
     }
 
-    if apply_fan_pct_any_backend_blocking(decision.target_pct, decision.target_pct).is_ok() {
-        record_watchdog_user_intent(SavedFanTarget::Manual([
-            decision.target_pct,
-            decision.target_pct,
-        ]));
+    if let Ok((applied_pair, written)) =
+        apply_curve_target_blocking(decision.target_pct, decision.raw_max_temp_c)
+    {
+        if !written {
+            return None;
+        }
+        record_watchdog_user_intent(SavedFanTarget::Manual(applied_pair));
         if let Ok(mut guard) = shared_fan_arbiter().lock() {
             if guard.mode == FanArbiterMode::Curve && !guard.preview_active {
-                guard.last_written_pct = Some([decision.target_pct, decision.target_pct]);
+                guard.curve_tracker.mark_applied(applied_pair);
+                guard.last_written_pct = Some(applied_pair);
                 guard.revision = guard.revision.wrapping_add(1);
             }
         }
-        return Some(build_fan_arbiter_snapshot());
+        return include_snapshot.then(build_fan_arbiter_snapshot);
     }
 
     None
@@ -1206,7 +1296,7 @@ fn restore_preview_blocking(expected_gen: Option<u64>) -> Result<Option<FanArbit
     };
     let ec_unsafe = is_ec_zero_auto_unsafe();
 
-    let (write_op, next_written_pct) =
+    let (write_op, mut next_written_pct) =
         compute_preview_restore_write(&saved, &curve_cfg, max_temp, ec_unsafe);
 
     match write_op {
@@ -1217,6 +1307,13 @@ fn restore_preview_blocking(expected_gen: Option<u64>) -> Result<Option<FanArbit
         PreviewRestoreWrite::AutoSafeStep(pct) => {
             record_watchdog_user_intent(SavedFanTarget::Auto);
             apply_auto_curve_step_blocking(pct)?;
+        }
+        PreviewRestoreWrite::DirectPct([cpu_pct, gpu_pct])
+            if matches!(saved.mode, FanArbiterMode::Curve) =>
+        {
+            let (applied_pair, _) = apply_curve_target_blocking(cpu_pct.max(gpu_pct), max_temp)?;
+            record_watchdog_user_intent(SavedFanTarget::Manual(applied_pair));
+            next_written_pct = Some(applied_pair);
         }
         PreviewRestoreWrite::DirectPct([cpu_pct, gpu_pct]) => {
             record_watchdog_user_intent(SavedFanTarget::Manual([cpu_pct, gpu_pct]));
@@ -1313,11 +1410,10 @@ pub async fn save_fan_curve_config(
                 &sanitized,
                 ec_unsafe,
             );
-            record_watchdog_user_intent(SavedFanTarget::Manual([
-                decision.target_pct,
-                decision.target_pct,
-            ]));
-            apply_fan_pct_any_backend_blocking(decision.target_pct, decision.target_pct)?;
+            let (applied_pair, _) =
+                apply_curve_target_blocking(decision.target_pct, decision.raw_max_temp_c)?;
+            record_watchdog_user_intent(SavedFanTarget::Manual(applied_pair));
+            tracker.mark_applied(applied_pair);
 
             let mut guard = shared_fan_arbiter()
                 .lock()
@@ -1325,7 +1421,7 @@ pub async fn save_fan_curve_config(
             guard.commit_curve_config(
                 sanitized,
                 true,
-                Some((decision.target_pct, tracker, decision.raw_max_temp_c)),
+                Some((applied_pair[0], tracker, decision.raw_max_temp_c)),
             );
         } else {
             let mut guard = shared_fan_arbiter()
@@ -1374,8 +1470,23 @@ pub async fn preview_fan_speed(
 
             let current_auto_pct = read_current_auto_marker_pct();
             let safe_pct = compute_preview_target_pct(percent, max_temp, is_ec_zero_auto_unsafe());
+            let curve_mode = shared_fan_arbiter()
+                .lock()
+                .map(|g| g.mode == FanArbiterMode::Curve && !g.preview_active)
+                .unwrap_or(false);
+            let (preview_pair, written) = if curve_mode {
+                apply_curve_target_blocking(safe_pct, max_temp)?
+            } else {
+                apply_fan_pct_any_backend_blocking(safe_pct, safe_pct)?;
+                ([safe_pct, safe_pct], true)
+            };
+            if !written {
+                return Err(
+                    "La curva está limitando escrituras para evitar tics; espera al cooldown antes de probar.".to_string(),
+                );
+            }
+            let safe_pct = preview_pair[0];
             record_watchdog_user_intent(SavedFanTarget::Manual([safe_pct, safe_pct]));
-            apply_fan_pct_any_backend_blocking(safe_pct, safe_pct)?;
 
             let gen = {
                 let mut guard = shared_fan_arbiter()
@@ -1483,21 +1594,55 @@ mod tests {
         let d1 = tracker.evaluate_step(0, 70.0, 0.0, true, &cfg, true);
         assert_eq!(d1.target_pct, 70);
         assert!(d1.should_write);
+        tracker.mark_applied([d1.target_pct, d1.target_pct]);
 
-        // Ramp up immediately at 76 °C -> 82%
+        // Ramp up immediately at 76 °C, quantized to the next 10% step.
         let d2 = tracker.evaluate_step(2_000, 76.0, 0.0, true, &cfg, true);
-        assert_eq!(d2.target_pct, 82);
+        assert_eq!(d2.target_pct, 80);
         assert!(d2.should_write);
+        tracker.mark_applied([d2.target_pct, d2.target_pct]);
 
-        // Small drop from 76 °C to 73 °C (within 4 °C hysteresis): eval(73+4=77)=84 >= 82 -> holds 82%
+        // Small drop from 76 °C to 73 °C remains on the same quantized step.
         let d3 = tracker.evaluate_step(4_000, 73.0, 0.0, true, &cfg, true);
-        assert_eq!(d3.target_pct, 82);
+        assert_eq!(d3.target_pct, 80);
         assert!(!d3.should_write);
 
-        // Clear cooldown to 66 °C (eval(66+4=70)=70% < 82%) -> steps down smoothly
+        // A lower temperature selects a lower step; the shared write gate controls its timing.
         let d4 = tracker.evaluate_step(6_000, 66.0, 0.0, true, &cfg, true);
         assert_eq!(d4.target_pct, 70);
         assert!(d4.should_write);
+    }
+
+    #[test]
+    fn curve_write_gate_only_bypasses_cooldown_for_hotter_upward_targets() {
+        assert_eq!(CURVE_WRITE_COOLDOWN_MS, 30_000);
+        assert_eq!(quantize_curve_pct(31), 30);
+        assert_eq!(quantize_curve_pct(35), 40);
+        assert!(curve_write_allowed(None, [30, 30], false, 40.0));
+        assert!(!curve_write_allowed(Some([30, 30]), [30, 30], true, 90.0));
+        assert!(!curve_write_allowed(Some([40, 40]), [30, 30], false, 90.0));
+        assert!(!curve_write_allowed(Some([30, 30]), [40, 40], false, 72.0));
+        assert!(!curve_write_allowed(Some([40, 40]), [30, 30], false, 90.0));
+        assert!(curve_write_allowed(Some([30, 30]), [40, 40], false, 72.1));
+        assert!(curve_write_allowed(Some([40, 40]), [30, 30], true, 40.0));
+    }
+
+    #[test]
+    fn curve_holds_last_target_when_cpu_and_gpu_are_below_sixty() {
+        let cfg = FanCurveConfig {
+            smoothing_secs: 0,
+            ..FanCurveConfig::default()
+        };
+        let mut tracker = CurveRuntimeTracker::new();
+        tracker.mark_applied([40, 40]);
+
+        let cool = tracker.evaluate_step(0, 55.0, 58.0, false, &cfg, false);
+        assert_eq!(cool.target_pct, 40);
+        assert!(!cool.should_write);
+
+        let warming = tracker.evaluate_step(2_000, 72.0, 58.0, false, &cfg, false);
+        assert_ne!(warming.target_pct, 40);
+        assert!(warming.should_write);
     }
 
     #[test]
@@ -1516,12 +1661,14 @@ mod tests {
         let mut tracker = CurveRuntimeTracker::new();
         let d1 = tracker.evaluate_step(0, 50.0, 0.0, true, &cfg, true);
         assert_eq!(d1.target_pct, 40);
+        tracker.mark_applied([d1.target_pct, d1.target_pct]);
 
         let _ = tracker.evaluate_step(2_000, 50.0, 0.0, true, &cfg, true);
         // 1-second brief spike to 74 °C averaged with two 50 °C readings -> ~58 °C (not 74 °C!)
         let d_spike = tracker.evaluate_step(4_000, 74.0, 0.0, true, &cfg, true);
         assert!(d_spike.smoothed_temp_c < 62.0);
         assert!(d_spike.target_pct < 55);
+        tracker.mark_applied([d_spike.target_pct, d_spike.target_pct]);
 
         // Emergency heat (>= 92 °C) bypasses smoothing immediately and forces 100%
         let d_emerg = tracker.evaluate_step(6_000, 93.0, 0.0, true, &cfg, true);
@@ -1542,7 +1689,7 @@ mod tests {
         let mut tracker2 = CurveRuntimeTracker::new();
         let d_active = tracker2.evaluate_step(0, 48.0, 80.0, false, &cfg, true);
         assert!((d_active.raw_max_temp_c - 80.0).abs() < 0.1);
-        assert_eq!(d_active.target_pct, 63);
+        assert_eq!(d_active.target_pct, 60);
     }
 
     #[test]
@@ -1618,15 +1765,16 @@ mod tests {
         };
         let mut tracker = CurveRuntimeTracker::new();
         let d = tracker.evaluate_step(0, 60.0, 0.0, true, &silent_cfg, true);
-        assert_eq!(d.target_pct, 25);
+        assert_eq!(d.target_pct, 30);
+        tracker.mark_applied([d.target_pct, d.target_pct]);
 
         let rev_before = state.revision;
         state.commit_curve_config(silent_cfg.clone(), true, Some((d.target_pct, tracker, 60.0)));
 
         assert_eq!(state.mode, FanArbiterMode::Curve);
         assert_eq!(state.curve.preset, FanCurvePresetId::Silenciosa);
-        assert_eq!(state.last_written_pct, Some([25, 25]));
-        assert_eq!(state.curve_tracker.last_applied_pct(), Some(25));
+        assert_eq!(state.last_written_pct, Some([30, 30]));
+        assert_eq!(state.curve_tracker.last_applied_pct(), Some(30));
         assert!(state.revision > rev_before);
     }
 
@@ -1716,12 +1864,13 @@ mod tests {
             smoothing_secs: 3,
         };
         let d0 = tracker.evaluate_step(0, 58.0, 0.0, true, &cfg, true);
-        assert_eq!(d0.target_pct, 25);
+        assert_eq!(d0.target_pct, 30);
+        tracker.mark_applied([30, 30]);
 
         let mut state = FanArbiterState {
             revision: 1,
             mode: FanArbiterMode::Curve,
-            last_written_pct: Some([25, 25]),
+            last_written_pct: Some([30, 30]),
             curve: cfg.clone(),
             curve_tracker: tracker,
             last_eval_temp_c: Some(58.0),
@@ -1730,24 +1879,24 @@ mod tests {
             preview_saved_state: None,
         };
 
-        // Start 5s audition at 75% while in quiet Curve mode (25%)
+        // Start 5s audition at 75% while in quiet Curve mode (30%)
         let gen1 = state.begin_preview(75, None);
         assert!(state.preview_active);
         assert_eq!(state.last_written_pct, Some([75, 75]));
 
-        // Chained audition keeps original pre-preview saved state (Curve @ 25%)
+        // Chained audition keeps original pre-preview saved state (Curve @ 30%)
         let gen2 = state.begin_preview(88, None);
         assert_ne!(gen1, gen2);
         assert!(state.peek_preview_restore(Some(gen1)).is_none());
 
         // Even if a transient 79°C coretemp reading occurs at restore moment, restore returns
-        // the exact pre-preview 25% smoothly (zero spike to 5600 RPM), while >=85°C still enforces 85%
+        // the exact pre-preview 30% smoothly (zero spike to 5600 RPM), while >=85°C still enforces 85%
         let (active_gen, saved, curve_snap) = state.peek_preview_restore(Some(gen2)).unwrap();
         assert_eq!(active_gen, gen2);
         let (write_normal, written_normal) =
             compute_preview_restore_write(&saved, &curve_snap, 79.0, true);
-        assert_eq!(write_normal, PreviewRestoreWrite::DirectPct([25, 25]));
-        assert_eq!(written_normal, Some([25, 25]));
+        assert_eq!(write_normal, PreviewRestoreWrite::DirectPct([30, 30]));
+        assert_eq!(written_normal, Some([30, 30]));
 
         let (write_hot, _) = compute_preview_restore_write(&saved, &curve_snap, 86.0, true);
         assert_eq!(
@@ -1761,8 +1910,8 @@ mod tests {
         assert!(state.finish_preview_restore(active_gen, saved, written_normal));
         assert!(!state.preview_active);
         assert_eq!(state.mode, FanArbiterMode::Curve);
-        assert_eq!(state.last_written_pct, Some([25, 25]));
-        assert_eq!(state.curve_tracker.last_applied_pct(), Some(25));
+        assert_eq!(state.last_written_pct, Some([30, 30]));
+        assert_eq!(state.curve_tracker.last_applied_pct(), Some(30));
 
         // Auto mode on EC zero-unsafe hardware restores exact prior safe auto step without platform_profile surge
         state.transition_mode(FanArbiterMode::Auto, None);

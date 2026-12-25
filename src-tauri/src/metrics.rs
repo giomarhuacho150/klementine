@@ -164,8 +164,8 @@ pub async fn reset_session_temp_peaks() -> Result<(), String> {
 }
 
 pub struct MetricsState {
-    pub system: Mutex<System>,
-    pub rapl: Mutex<Option<RaplTracker>>,
+    pub system: Arc<Mutex<System>>,
+    pub rapl: Arc<Mutex<Option<RaplTracker>>>,
     pub process_tracker: Arc<Mutex<ProcessTracker>>,
     pub core_types: Vec<Option<String>>,
     pub is_hybrid_cpu: bool,
@@ -199,8 +199,8 @@ impl MetricsState {
         let process_tracker = Arc::new(Mutex::new(ProcessTracker::new()));
 
         Self {
-            system: Mutex::new(system),
-            rapl: Mutex::new(rapl),
+            system: Arc::new(Mutex::new(system)),
+            rapl: Arc::new(Mutex::new(rapl)),
             process_tracker,
             core_types,
             is_hybrid_cpu,
@@ -895,25 +895,36 @@ fn merge_gpu_apps(compute: Vec<GpuAppProcess>, pmon: Vec<GpuAppProcess>) -> Vec<
     merged
 }
 
-fn read_nvidia_active_apps() -> Vec<GpuAppProcess> {
-    let compute = run_command_with_timeout(
-        "nvidia-smi",
-        &[
-            "--query-compute-apps=pid,process_name,used_memory",
-            "--format=csv,noheader,nounits",
-        ],
-        Duration::from_millis(500),
-    )
-    .map(|out| parse_nvidia_compute_apps(&out))
-    .unwrap_or_default();
+fn read_nvidia_active_apps(pci_address: &str) -> Vec<GpuAppProcess> {
+    if read_pci_runtime_status(pci_address) == "suspended" {
+        return Vec::new();
+    }
+    let compute = (read_pci_runtime_status(pci_address) != "suspended")
+        .then(|| {
+            run_command_with_timeout(
+                "nvidia-smi",
+                &[
+                    "--query-compute-apps=pid,process_name,used_memory",
+                    "--format=csv,noheader,nounits",
+                ],
+                Duration::from_millis(500),
+            )
+        })
+        .flatten()
+        .map(|out| parse_nvidia_compute_apps(&out))
+        .unwrap_or_default();
 
-    let pmon = run_command_with_timeout(
-        "nvidia-smi",
-        &["pmon", "-c", "1", "-s", "um"],
-        Duration::from_millis(650),
-    )
-    .map(|out| parse_nvidia_pmon(&out))
-    .unwrap_or_default();
+    let pmon = (read_pci_runtime_status(pci_address) != "suspended")
+        .then(|| {
+            run_command_with_timeout(
+                "nvidia-smi",
+                &["pmon", "-c", "1", "-s", "um"],
+                Duration::from_millis(650),
+            )
+        })
+        .flatten()
+        .map(|out| parse_nvidia_pmon(&out))
+        .unwrap_or_default();
 
     let mut apps = merge_gpu_apps(compute, pmon);
     for app in &mut apps {
@@ -1168,14 +1179,17 @@ pub(crate) fn read_quick_dgpu_temp_if_awake(gpu: Option<&DetectedGpu>) -> (f32, 
         return (0.0, true);
     }
     if gpu.vendor == "NVIDIA" {
-        if let Some(stdout) = run_command_with_timeout(
+        if let Some(stdout) = (read_pci_runtime_status(&gpu.pci_address) != "suspended")
+            .then(|| run_command_with_timeout(
             "nvidia-smi",
             &[
                 "--query-gpu=temperature.gpu",
                 "--format=csv,noheader,nounits",
             ],
             Duration::from_millis(500),
-        ) {
+        ))
+            .flatten()
+        {
             if let Some(temp) = stdout
                 .lines()
                 .find_map(|l| l.trim().parse::<f32>().ok())
@@ -1286,14 +1300,16 @@ pub(crate) fn read_dedicated_gpu_telemetry(gpu: &DetectedGpu) -> DedicatedGpuTel
     }
 
     if gpu.vendor == "NVIDIA" {
-        let query_out = run_command_with_timeout(
+        let query_out = (read_pci_runtime_status(&gpu.pci_address) != "suspended")
+            .then(|| run_command_with_timeout(
             "nvidia-smi",
             &[
                 "--query-gpu=name,utilization.gpu,temperature.gpu,power.draw,enforced.power.limit,power.max_limit,memory.used,memory.total,clocks.current.graphics,clocks.current.memory,clocks.max.graphics",
                 "--format=csv,noheader,nounits",
             ],
             Duration::from_millis(750),
-        );
+        ))
+            .flatten();
 
         if let Some(stdout) = query_out {
             if let Some(line) = stdout.lines().find(|l| !l.trim().is_empty()) {
@@ -1336,11 +1352,7 @@ pub(crate) fn read_dedicated_gpu_telemetry(gpu: &DetectedGpu) -> DedicatedGpuTel
                 };
 
                 // Re-check PCI status before querying apps so we never wake a GPU that just entered D3cold
-                let active_apps = if read_pci_runtime_status(&gpu.pci_address) != "suspended" {
-                    read_nvidia_active_apps()
-                } else {
-                    Vec::new()
-                };
+                let active_apps = read_nvidia_active_apps(&gpu.pci_address);
 
                 return DedicatedGpuTelemetry {
                     name: smi_name,
@@ -1599,32 +1611,33 @@ fn read_root_disk_usage() -> (u8, f32, f32, f32) {
 pub async fn get_system_metrics(
     state: tauri::State<'_, MetricsState>,
 ) -> Result<SystemMetrics, String> {
-    let (cpu_usage, core_usages, ram_used_gb, ram_total_gb, ram_available_gb, ram_cached_gb) = {
-        let mut sys = state
-            .system
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        sys.refresh_cpu_usage();
-        sys.refresh_memory();
-
-        let cpu = sys.global_cpu_usage().clamp(0.0, 100.0);
-        let per_core: Vec<f32> = sys.cpus().iter().map(|c| c.cpu_usage()).collect();
-        let used_gb = (sys.used_memory() as f64 / 1_073_741_824.0) as f32;
-        let total_gb = (sys.total_memory() as f64 / 1_073_741_824.0) as f32;
-        let avail_bytes = sys.available_memory();
-        let free_bytes = sys.free_memory();
-        let avail_gb = (avail_bytes as f64 / 1_073_741_824.0) as f32;
-        let cached_gb = (avail_bytes.saturating_sub(free_bytes) as f64 / 1_073_741_824.0) as f32;
-        (cpu, per_core, used_gb, total_gb, avail_gb, cached_gb)
-    };
-
-    let package_power_w = sample_rapl_watts(&state.rapl);
+    let system = Arc::clone(&state.system);
+    let rapl = Arc::clone(&state.rapl);
     let cached_profile = state.profile.clone();
     let core_types = state.core_types.clone();
     let is_hybrid_cpu = state.is_hybrid_cpu;
     let process_tracker = Arc::clone(&state.process_tracker);
 
     tauri::async_runtime::spawn_blocking(move || {
+        let (cpu_usage, core_usages, ram_used_gb, ram_total_gb, ram_available_gb, ram_cached_gb) = {
+            let mut sys = system
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            sys.refresh_cpu_usage();
+            sys.refresh_memory();
+
+            let cpu = sys.global_cpu_usage().clamp(0.0, 100.0);
+            let per_core: Vec<f32> = sys.cpus().iter().map(|c| c.cpu_usage()).collect();
+            let used_gb = (sys.used_memory() as f64 / 1_073_741_824.0) as f32;
+            let total_gb = (sys.total_memory() as f64 / 1_073_741_824.0) as f32;
+            let avail_bytes = sys.available_memory();
+            let free_bytes = sys.free_memory();
+            let avail_gb = (avail_bytes as f64 / 1_073_741_824.0) as f32;
+            let cached_gb = (avail_bytes.saturating_sub(free_bytes) as f64 / 1_073_741_824.0) as f32;
+            (cpu, per_core, used_gb, total_gb, avail_gb, cached_gb)
+        };
+        let package_power_w = sample_rapl_watts(&rapl);
+
         let cpu_temp_c = read_cpu_temperature_c();
         let (cores, current_freq_ghz, max_freq_ghz, epp, governor, turbo_enabled) =
             read_cpu_frequencies_and_turbo(&core_usages, &core_types);

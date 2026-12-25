@@ -3,6 +3,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -578,6 +579,11 @@ fn read_battery_limiter_active() -> bool {
     }
 }
 
+fn battery_limiter_cache() -> &'static AtomicBool {
+    static CACHE: OnceLock<AtomicBool> = OnceLock::new();
+    CACHE.get_or_init(|| AtomicBool::new(read_battery_limiter_active()))
+}
+
 /// Detecta de forma determinista si escribir `0,0` en `fan_speed` apaga las turbinas (bug EC / WMI 0x410009 en Nitro V15/V16 / nitro_v4).
 pub fn detect_ec_zero_auto_unsafe(
     dmi_product: Option<&str>,
@@ -627,56 +633,82 @@ fn read_acer_wmi_temps_mc() -> Option<(i64, i64)> {
 }
 
 pub fn read_quick_cpu_temp_c() -> f32 {
-    let Ok(entries) = fs::read_dir("/sys/class/hwmon") else {
-        return 50.0;
-    };
-
     let mut best_c: f32 = 0.0;
-    for entry in entries.flatten() {
-        let dir = entry.path();
-        let Some(name) = read_trimmed(dir.join("name")) else {
-            continue;
-        };
-        if !matches!(
-            name.as_str(),
-            "coretemp" | "k10temp" | "zenpower" | "cpu_thermal"
-        ) {
-            continue;
-        }
-
-        let Ok(files) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for f in files.flatten() {
-            let fname = f.file_name().to_string_lossy().into_owned();
-            if !fname.starts_with("temp") || !fname.ends_with("_input") {
+    if let Ok(entries) = fs::read_dir("/sys/class/hwmon") {
+        for entry in entries.flatten() {
+            let dir = entry.path();
+            let Some(name) = read_trimmed(dir.join("name")) else {
+                continue;
+            };
+            if !matches!(
+                name.as_str(),
+                "coretemp" | "k10temp" | "zenpower" | "cpu_thermal"
+            ) {
                 continue;
             }
-            let Some(milli) = read_trimmed(f.path()).and_then(|v| v.parse::<i64>().ok()) else {
+
+            let Ok(files) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for f in files.flatten() {
+                let fname = f.file_name().to_string_lossy().into_owned();
+                if !fname.starts_with("temp") || !fname.ends_with("_input") {
+                    continue;
+                }
+                let Some(milli) = read_trimmed(f.path()).and_then(|v| v.parse::<i64>().ok()) else {
+                    continue;
+                };
+                if !(1_000..=130_000).contains(&milli) {
+                    continue;
+                }
+                let temp_c = milli as f32 / 1000.0;
+                let lbl_name = fname.replace("_input", "_label");
+                if let Some(lbl) = read_trimmed(dir.join(lbl_name)) {
+                    let lower = lbl.to_ascii_lowercase();
+                    if lower.contains("package") || lower.contains("tctl") || lower.contains("tdie") {
+                        return temp_c;
+                    }
+                }
+                if temp_c > best_c {
+                    best_c = temp_c;
+                }
+            }
+        }
+    }
+
+    if best_c > 0.0 {
+        return best_c;
+    }
+
+    let mut fallback_c: f32 = 0.0;
+    if let Ok(zones) = fs::read_dir("/sys/class/thermal") {
+        for zone in zones.flatten() {
+            let dir = zone.path();
+            if !zone.file_name().to_string_lossy().starts_with("thermal_zone") {
+                continue;
+            }
+            let Some(milli) = read_trimmed(dir.join("temp")).and_then(|v| v.parse::<i64>().ok())
+            else {
                 continue;
             };
             if !(1_000..=130_000).contains(&milli) {
                 continue;
             }
             let temp_c = milli as f32 / 1000.0;
-            let lbl_name = fname.replace("_input", "_label");
-            if let Some(lbl) = read_trimmed(dir.join(lbl_name)) {
-                let lower = lbl.to_ascii_lowercase();
-                if lower.contains("package") || lower.contains("tctl") || lower.contains("tdie") {
-                    return temp_c;
-                }
+            let zone_type = read_trimmed(dir.join("type"))
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if zone_type.contains("cpu")
+                || zone_type.contains("x86")
+                || zone_type.contains("package")
+            {
+                return temp_c;
             }
-            if temp_c > best_c {
-                best_c = temp_c;
-            }
+            fallback_c = fallback_c.max(temp_c);
         }
     }
 
-    if best_c > 0.0 {
-        best_c
-    } else {
-        50.0
-    }
+    if fallback_c > 0.0 { fallback_c } else { 50.0 }
 }
 
 pub fn is_ec_zero_auto_unsafe() -> bool {
@@ -838,11 +870,8 @@ pub fn read_hardware_state() -> HardwareState {
     let (fan_backend, fan_control_writable) = detect_fan_backend();
     let has_battery = has_system_battery();
     let battery_limit_supported = has_battery && is_battery_limit_supported();
-    let battery_limiter = if battery_limit_supported {
-        read_battery_limiter_active()
-    } else {
-        false
-    };
+    let battery_limiter = battery_limit_supported
+        && battery_limiter_cache().load(Ordering::Relaxed);
 
     let raw_fan_speed_pct = acer_dir
         .as_ref()
@@ -1323,6 +1352,7 @@ pub async fn set_battery_limiter(enabled: bool) -> Result<HardwareState, String>
                 );
             }
         }
+        battery_limiter_cache().store(enabled, Ordering::Relaxed);
         Ok(read_hardware_state())
     })
     .await
