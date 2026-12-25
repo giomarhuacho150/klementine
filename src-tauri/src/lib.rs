@@ -38,7 +38,8 @@ use hardware::{
     apply_safe_auto_fans_blocking, apply_watchdog_floor_blocking, can_run_noninteractive_helper,
     detect_ac_online, detect_fan_backend, generate_hardware_support_report, get_hardware_state,
     maybe_step_software_auto_curve_blocking, read_hardware_state, read_quick_cpu_temp_c,
-    resolve_acer_sense_dir, set_battery_limiter, set_cpu_limit, set_fan_speeds, set_max_fan,
+    record_watchdog_user_intent, resolve_acer_sense_dir, set_battery_limiter, set_cpu_limit,
+    set_fan_speeds, set_max_fan,
     set_power_mode, shared_thermal_watchdog, AcPowerAutoSwitcher, AcSwitchAction, FanModeId,
     HardwareState, PowerModeId, SavedFanTarget, WatchdogAction,
 };
@@ -1617,14 +1618,8 @@ fn spawn_thermal_safety_watchdog_loop(app: AppHandle) {
                         )
                     });
                 let write_watchdog_floor = |floor_pct| {
-                    if is_arbiter_in_curve_mode() {
-                        with_curve_write_gate([floor_pct, floor_pct], max_temp_c, |[cpu, _]| {
-                            apply_watchdog_floor_blocking(cpu)
-                        })
-                        .is_ok_and(|(_, written)| written)
-                    } else {
-                        apply_watchdog_floor_blocking(floor_pct).is_ok()
-                    }
+                    apply_watchdog_floor_blocking(floor_pct, max_temp_c)
+                        .is_ok_and(|written| written)
                 };
 
                 match action {
@@ -1676,28 +1671,27 @@ fn spawn_thermal_safety_watchdog_loop(app: AppHandle) {
                     }
                     Some(WatchdogAction::Release { restore_target }) => {
                         let res = match restore_target {
-                            SavedFanTarget::Auto => {
-                                let result = apply_safe_auto_fans_blocking("balanced");
-                                if result.is_ok() {
-                                    fan_arbiter::reset_curve_write_gate();
-                                }
-                                result
-                            }
-                            SavedFanTarget::Manual([c, g]) if is_arbiter_in_curve_mode() => {
+                            SavedFanTarget::Auto => apply_safe_auto_fans_blocking("balanced"),
+                            SavedFanTarget::Manual([c, g]) => {
                                 with_curve_write_gate([c, g], max_temp_c, |[cpu, gpu]| {
                                     apply_manual_fans_blocking(cpu, gpu)
                                 })
-                                .map(|_| ())
-                            }
-                            SavedFanTarget::Manual([c, g]) => {
-                                let result = apply_manual_fans_blocking(c, g);
-                                if result.is_ok() {
-                                    fan_arbiter::reset_curve_write_gate();
-                                }
-                                result
+                                .and_then(|(applied, written)| {
+                                    if written
+                                        || applied == fan_arbiter::quantize_curve_target([c, g])
+                                    {
+                                        record_watchdog_user_intent(SavedFanTarget::Manual(applied));
+                                        Ok(())
+                                    } else {
+                                        Err("La restauración espera el cooldown de ventiladores.".to_string())
+                                    }
+                                })
                             }
                         };
                         if res.is_ok() {
+                            if let Ok(mut watchdog) = shared_thermal_watchdog().lock() {
+                                watchdog.complete_release();
+                            }
                             let updated = read_hardware_state();
                             apply_hardware_state_to_runtime(&app, &updated);
                             let _ = app.emit("klementine://hardware-changed", updated);

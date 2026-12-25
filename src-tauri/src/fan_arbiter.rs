@@ -710,6 +710,10 @@ fn quantize_curve_pct(percent: u8) -> u8 {
         .clamp(MIN_SAFE_CURVE_PCT as u16, 100)) as u8
 }
 
+pub(crate) fn quantize_curve_target(target: [u8; 2]) -> [u8; 2] {
+    [quantize_curve_pct(target[0]), quantize_curve_pct(target[1])]
+}
+
 fn curve_write_allowed(
     previous: Option<[u8; 2]>,
     target: [u8; 2],
@@ -731,7 +735,8 @@ fn curve_write_allowed(
     max_temp_c.is_finite() && max_temp_c > CURVE_WRITE_BYPASS_TEMP_C && only_increases
 }
 
-pub fn reset_curve_write_gate() {
+#[cfg(test)]
+fn reset_curve_write_gate() {
     if let Ok(mut gate) = shared_curve_write_gate().lock() {
         *gate = CurveWriteGate::default();
     }
@@ -901,10 +906,29 @@ pub fn teardown_fan_control_on_exit_blocking(timeout: Duration) {
             .ok()
             .is_some_and(|s| s.contains("fan-auto") && s.contains("fan-watchdog"));
         if supports_v13 {
-            let _ = run_helper_with_short_timeout(&["fan-auto", "balanced"], remaining);
+            if is_ec_zero_auto_unsafe() {
+                let pct = compute_safe_auto_fan_pct(read_quick_cpu_temp_c(), None);
+                let pct_s = quantize_curve_pct(pct).to_string();
+                let _ = with_curve_write_gate([pct, pct], read_quick_cpu_temp_c(), |_| {
+                    if run_helper_with_short_timeout(&["fan-speed", &pct_s, &pct_s], remaining) {
+                        Ok(())
+                    } else {
+                        Err("No se pudo restaurar la ventilación automática.".to_string())
+                    }
+                });
+            } else {
+                let _ = run_helper_with_short_timeout(&["fan-auto", "balanced"], remaining);
+            }
         } else if is_ec_zero_auto_unsafe() {
-            let pct_s = compute_safe_auto_fan_pct(read_quick_cpu_temp_c(), None).to_string();
-            let _ = run_helper_with_short_timeout(&["fan-speed", &pct_s, &pct_s], remaining);
+            let pct = compute_safe_auto_fan_pct(read_quick_cpu_temp_c(), None);
+            let pct_s = quantize_curve_pct(pct).to_string();
+            let _ = with_curve_write_gate([pct, pct], read_quick_cpu_temp_c(), |_| {
+                if run_helper_with_short_timeout(&["fan-speed", &pct_s, &pct_s], remaining) {
+                    Ok(())
+                } else {
+                    Err("No se pudo restaurar la ventilación automática.".to_string())
+                }
+            });
         } else {
             let _ = run_helper_with_short_timeout(&["fan-speed", "0", "0"], remaining);
         }
@@ -998,7 +1022,6 @@ fn fallback_sysfs_classify(
 }
 
 pub fn sync_arbiter_from_power_mode(mode: PowerModeId) {
-    reset_curve_write_gate();
     if let Ok(mut guard) = shared_fan_arbiter().lock() {
         match mode {
             PowerModeId::Quiet | PowerModeId::Balanced => {
@@ -1018,7 +1041,6 @@ pub fn sync_arbiter_from_power_mode(mode: PowerModeId) {
 }
 
 pub fn sync_arbiter_from_manual_pair(cpu_pct: u8, gpu_pct: u8) {
-    reset_curve_write_gate();
     if let Ok(mut guard) = shared_fan_arbiter().lock() {
         if cpu_pct == 0 && gpu_pct == 0 {
             guard.transition_mode(FanArbiterMode::Auto, None);
@@ -1122,19 +1144,27 @@ pub fn apply_arbiter_mode_blocking(
 
     match mode {
         FanArbiterMode::Auto => {
-            record_watchdog_user_intent(SavedFanTarget::Auto);
             apply_fan_auto_any_backend_blocking("balanced")?;
-            reset_curve_write_gate();
+            record_watchdog_user_intent(SavedFanTarget::Auto);
             if let Ok(mut guard) = shared_fan_arbiter().lock() {
                 guard.transition_mode(FanArbiterMode::Auto, None);
             }
         }
         FanArbiterMode::MaxFan => {
-            record_watchdog_user_intent(SavedFanTarget::Manual([100, 100]));
-            apply_fan_pct_any_backend_blocking(100, 100)?;
-            reset_curve_write_gate();
+            let max_temp = if dgpu_suspended {
+                current_cpu_temp_c
+            } else {
+                current_cpu_temp_c.max(current_gpu_temp_c)
+            };
+            let (applied, written) = with_curve_write_gate([100, 100], max_temp, |[cpu, gpu]| {
+                apply_fan_pct_any_backend_blocking(cpu, gpu)
+            })?;
+            if !written && applied != quantize_curve_target([100, 100]) {
+                return Err("La escritura espera el cooldown global de ventiladores.".to_string());
+            }
+            record_watchdog_user_intent(SavedFanTarget::Manual(applied));
             if let Ok(mut guard) = shared_fan_arbiter().lock() {
-                guard.transition_mode(FanArbiterMode::MaxFan, Some([100, 100]));
+                guard.transition_mode(FanArbiterMode::MaxFan, Some(applied));
             }
         }
         FanArbiterMode::Manual { percent, preset } => {
@@ -1143,16 +1173,26 @@ pub fn apply_arbiter_mode_blocking(
             } else {
                 percent.clamp(MIN_SAFE_CURVE_PCT, 100)
             };
-            record_watchdog_user_intent(SavedFanTarget::Manual([safe_pct, safe_pct]));
-            apply_fan_pct_any_backend_blocking(safe_pct, safe_pct)?;
-            reset_curve_write_gate();
+            let max_temp = if dgpu_suspended {
+                current_cpu_temp_c
+            } else {
+                current_cpu_temp_c.max(current_gpu_temp_c)
+            };
+            let (applied, written) =
+                with_curve_write_gate([safe_pct, safe_pct], max_temp, |[cpu, gpu]| {
+                    apply_fan_pct_any_backend_blocking(cpu, gpu)
+                })?;
+            if !written && applied != quantize_curve_target([safe_pct, safe_pct]) {
+                return Err("La escritura espera el cooldown global de ventiladores.".to_string());
+            }
+            record_watchdog_user_intent(SavedFanTarget::Manual(applied));
             if let Ok(mut guard) = shared_fan_arbiter().lock() {
                 guard.transition_mode(
                     FanArbiterMode::Manual {
-                        percent: safe_pct,
+                        percent: applied[0],
                         preset,
                     },
-                    Some([safe_pct, safe_pct]),
+                    Some(applied),
                 );
             }
         }
@@ -1306,18 +1346,31 @@ fn restore_preview_blocking(expected_gen: Option<u64>) -> Result<Option<FanArbit
         }
         PreviewRestoreWrite::AutoSafeStep(pct) => {
             record_watchdog_user_intent(SavedFanTarget::Auto);
-            apply_auto_curve_step_blocking(pct)?;
+            if !apply_auto_curve_step_blocking(pct)? {
+                return Ok(None);
+            }
         }
         PreviewRestoreWrite::DirectPct([cpu_pct, gpu_pct])
             if matches!(saved.mode, FanArbiterMode::Curve) =>
         {
-            let (applied_pair, _) = apply_curve_target_blocking(cpu_pct.max(gpu_pct), max_temp)?;
+            let requested = quantize_curve_target([cpu_pct.max(gpu_pct); 2]);
+            let (applied_pair, written) = apply_curve_target_blocking(cpu_pct.max(gpu_pct), max_temp)?;
+            if !written && applied_pair != requested {
+                return Ok(None);
+            }
             record_watchdog_user_intent(SavedFanTarget::Manual(applied_pair));
             next_written_pct = Some(applied_pair);
         }
         PreviewRestoreWrite::DirectPct([cpu_pct, gpu_pct]) => {
-            record_watchdog_user_intent(SavedFanTarget::Manual([cpu_pct, gpu_pct]));
-            apply_fan_pct_any_backend_blocking(cpu_pct, gpu_pct)?;
+            let (applied, written) =
+                with_curve_write_gate([cpu_pct, gpu_pct], max_temp, |[cpu, gpu]| {
+                    apply_fan_pct_any_backend_blocking(cpu, gpu)
+                })?;
+            if !written && applied != quantize_curve_target([cpu_pct, gpu_pct]) {
+                return Ok(None);
+            }
+            record_watchdog_user_intent(SavedFanTarget::Manual(applied));
+            next_written_pct = Some(applied);
         }
     }
 
@@ -1367,6 +1420,13 @@ pub async fn set_fan_arbiter_mode(
     crate::apply_hardware_state_to_runtime(&app, &snapshot.hardware);
     emit_fan_arbiter_update(&app, &snapshot);
     Ok(snapshot)
+}
+
+fn preview_restore_pending(expected_gen: u64) -> bool {
+    shared_fan_arbiter()
+        .lock()
+        .ok()
+        .is_some_and(|g| g.preview_active && g.preview_gen == expected_gen)
 }
 
 #[tauri::command]
@@ -1470,17 +1530,12 @@ pub async fn preview_fan_speed(
 
             let current_auto_pct = read_current_auto_marker_pct();
             let safe_pct = compute_preview_target_pct(percent, max_temp, is_ec_zero_auto_unsafe());
-            let curve_mode = shared_fan_arbiter()
-                .lock()
-                .map(|g| g.mode == FanArbiterMode::Curve && !g.preview_active)
-                .unwrap_or(false);
-            let (preview_pair, written) = if curve_mode {
-                apply_curve_target_blocking(safe_pct, max_temp)?
-            } else {
-                apply_fan_pct_any_backend_blocking(safe_pct, safe_pct)?;
-                ([safe_pct, safe_pct], true)
-            };
-            if !written {
+            let (preview_pair, written) = with_curve_write_gate(
+                [safe_pct, safe_pct],
+                max_temp,
+                |[cpu, gpu]| apply_fan_pct_any_backend_blocking(cpu, gpu),
+            )?;
+            if !written && preview_pair != quantize_curve_target([safe_pct, safe_pct]) {
                 return Err(
                     "La curva está limitando escrituras para evitar tics; espera al cooldown antes de probar.".to_string(),
                 );
@@ -1507,16 +1562,20 @@ pub async fn preview_fan_speed(
     let app_restore = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
-        let restored = tauri::async_runtime::spawn_blocking(move || {
-            restore_preview_blocking(Some(preview_gen)).ok().flatten()
-        })
-        .await
-        .ok()
-        .flatten();
+        while preview_restore_pending(preview_gen) {
+            let restored = tauri::async_runtime::spawn_blocking(move || {
+                restore_preview_blocking(Some(preview_gen)).ok().flatten()
+            })
+            .await
+            .ok()
+            .flatten();
 
-        if let Some(snap) = restored {
-            crate::apply_hardware_state_to_runtime(&app_restore, &snap.hardware);
-            emit_fan_arbiter_update(&app_restore, &snap);
+            if let Some(snap) = restored {
+                crate::apply_hardware_state_to_runtime(&app_restore, &snap.hardware);
+                emit_fan_arbiter_update(&app_restore, &snap);
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
         }
     });
 
@@ -1625,6 +1684,42 @@ mod tests {
         assert!(!curve_write_allowed(Some([40, 40]), [30, 30], false, 90.0));
         assert!(curve_write_allowed(Some([30, 30]), [40, 40], false, 72.1));
         assert!(curve_write_allowed(Some([40, 40]), [30, 30], true, 40.0));
+    }
+
+    #[test]
+    fn shared_write_gate_quantizes_and_blocks_all_but_hot_upward_writes() {
+        reset_curve_write_gate();
+        let mut writes = Vec::new();
+
+        let first = with_curve_write_gate([35, 35], 60.0, |target| {
+            writes.push(target);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(first, ([40, 40], true));
+
+        let blocked_down = with_curve_write_gate([30, 30], 90.0, |target| {
+            writes.push(target);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(blocked_down, ([40, 40], false));
+
+        let blocked_at_threshold = with_curve_write_gate([50, 50], 72.0, |target| {
+            writes.push(target);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(blocked_at_threshold, ([40, 40], false));
+
+        let emergency_ramp = with_curve_write_gate([50, 50], 72.1, |target| {
+            writes.push(target);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(emergency_ramp, ([50, 50], true));
+        assert_eq!(writes, vec![[40, 40], [50, 50]]);
+        reset_curve_write_gate();
     }
 
     #[test]

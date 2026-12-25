@@ -504,23 +504,18 @@ case "$cmd" in
 
     power-mode)
         mode="${2:-}"
-        acer_dir="$(resolve_acer_dir)"
         case "$mode" in
             quiet)
                 apply_named_cpu_profile "eco"
-                restore_auto_fans "quiet"
+                sync_platform_profile "quiet"
                 ;;
             balanced)
                 apply_named_cpu_profile "gaming"
-                restore_auto_fans "balanced"
+                sync_platform_profile "balanced"
                 ;;
             turbo)
                 apply_named_cpu_profile "turbo"
                 sync_platform_profile "turbo"
-                if [ -n "$acer_dir" ] && [ -e "$acer_dir/fan_speed" ]; then
-                    printf '80,80' > "$acer_dir/fan_speed"
-                    write_fan_mode_marker "manual:80,80"
-                fi
                 ;;
             *)
                 echo "Modo de energía inválido (esperado: quiet, balanced o turbo)" >&2
