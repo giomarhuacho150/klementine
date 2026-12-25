@@ -6,7 +6,7 @@
 #   2. Copy this file to `PKGBUILD` and generate `.SRCINFO` with `makepkg --printsrcinfo > .SRCINFO`.
 
 pkgname=klementine-bin
-pkgver=1.3.0
+pkgver=1.3.5
 pkgrel=1
 pkgdesc="Lightweight native hardware, thermal & desktop control center for Linux"
 arch=('x86_64')

@@ -338,6 +338,7 @@ export const es = {
   "fansSettings.bandStrong": "Fuerte",
   "fansSettings.bandMax": "Máximo",
   "fansSettings.protectionZone": "Protección ≥85°",
+  "fansSettings.hardwareMinFloor": "Mín. hardware {pct}%",
   "fansSettings.chartAria": "Editor interactivo de curva de ventiladores",
   "fansSettings.pointAria": "Punto {idx}: {temp}°C a {pct}%",
   "fansSettings.tempDownAria": "Bajar temperatura del punto",

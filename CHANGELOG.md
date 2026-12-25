@@ -4,6 +4,18 @@ Todos los cambios notables de **Klementine** se documentan en este archivo.
 
 El formato sigue las convenciones de [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado semántico.
 
+## [1.3.5] - 2026-12-25
+
+### Corregido
+
+- **Evaluación unificada de la curva de ventiladores**: una única fuente de verdad corrige el bloqueo por debajo de `60 °C`, elimina el desajuste oculto por cuantización del 10 % y expone el mínimo explícito de hardware del 25 % en equipos `nitro_v4` / `ANV15-52`.
+- **Modo `Auto` restaurado de forma fiable**: el retorno a `Auto` ahora pasa por `klementine-helper fan-auto`, omitiendo el bloqueo por cooldown y evitando la reclasificación indebida como `manual:`.
+
+### Cambiado
+
+- **Caché más estricta del EC en `linuwu_sense`**: uso de `OnceLock` y caché sobre `sysfs`/`tmpfs` para reducir lecturas al EC y mantener el audio de PipeWire libre de tics.
+- **Trazas concisas de diagnóstico**: registros de depuración `[klementine::fan]` centrados únicamente en transiciones de estado.
+
 ## [1.3.4] - 2026-12-25
 
 ### Cambiado

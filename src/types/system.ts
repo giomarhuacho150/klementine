@@ -41,6 +41,9 @@ export interface FanArbiterSnapshot {
   mode: FanModeId;
   arbiterMode: FanArbiterMode;
   targetPct: number;
+  minFanPct?: number;
+  ecZeroAutoUnsafe?: boolean;
+  appliedFanPct?: [number, number];
   activePreset: ManualFanPreset | null;
   curve: FanCurveConfig;
   backend: FanBackendKind;
@@ -48,7 +51,16 @@ export interface FanArbiterSnapshot {
   watchdogActive: boolean;
   previewActive?: boolean;
   lastEvalTempC: number | null;
+  lastSmoothedTempC?: number | null;
   hardware: HardwareState;
+}
+
+export interface FanCurveEvaluation {
+  rawPct: number;
+  targetPct: number;
+  minFanPct: number;
+  clampedByMin: boolean;
+  clampedBySafety: boolean;
 }
 
 export type CpuLimitMode = "eco" | "gaming" | "turbo" | "custom";
@@ -99,6 +111,7 @@ export interface HardwareState {
   maxFan: boolean;
   fanMode: FanModeId;
   fanSpeedPct: [number, number];
+  minFanPct?: number;
   fanBackend?: FanBackendKind;
   fanControlWritable?: boolean;
   powerMode: PowerModeId;

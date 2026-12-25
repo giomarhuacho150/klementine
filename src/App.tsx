@@ -448,6 +448,7 @@ function AppShell({
                             setSplashMounted(false);
                         }
                         void refreshHardwareState();
+                        void refreshArbiter();
                         void refreshMetrics();
                     }),
                 );
@@ -524,6 +525,7 @@ function AppShell({
     }, [
         clearActivePreset,
         handleHardwareNotice,
+        refreshArbiter,
         refreshHardwareState,
         refreshMetrics,
         setActivePresetId,
@@ -957,8 +959,14 @@ function AppShell({
     const handleToggleSettings = useCallback(() => {
         setEditLayoutMode(false);
         setCleanCanvasMode(false);
-        setSettingsOpen(prev => !prev);
-    }, []);
+        setSettingsOpen(prev => {
+            const next = !prev;
+            if (next) {
+                void refreshArbiter();
+            }
+            return next;
+        });
+    }, [refreshArbiter]);
 
     const handleCloseSettings = useCallback(() => {
         setSettingsOpen(false);

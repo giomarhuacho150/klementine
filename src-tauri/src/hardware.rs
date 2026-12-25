@@ -110,6 +110,7 @@ pub struct HardwareState {
     pub max_fan: bool,
     pub fan_mode: FanModeId,
     pub fan_speed_pct: [u8; 2],
+    pub min_fan_pct: u8,
     pub fan_backend: FanBackendKind,
     pub fan_control_writable: bool,
     pub power_mode: PowerModeId,
@@ -370,10 +371,12 @@ fn parse_fan_mode_marker(raw: &str) -> Option<FanMarkerKind> {
     }
 }
 
-fn read_active_fan_marker() -> Option<FanMarkerKind> {
-    read_trimmed(FAN_MODE_MARKER_PATH)
-        .and_then(|s| parse_fan_mode_marker(&s))
-        .or_else(get_local_fan_marker)
+fn read_fan_mode_marker_file() -> Option<FanMarkerKind> {
+    read_trimmed(FAN_MODE_MARKER_PATH).and_then(|s| parse_fan_mode_marker(&s))
+}
+
+pub(crate) fn read_active_fan_marker() -> Option<FanMarkerKind> {
+    read_fan_mode_marker_file().or_else(get_local_fan_marker)
 }
 
 pub fn read_current_auto_marker_pct() -> Option<u8> {
@@ -381,6 +384,30 @@ pub fn read_current_auto_marker_pct() -> Option<u8> {
         Some(FanMarkerKind::Auto([cpu, _])) if cpu > 0 => Some(cpu),
         _ => None,
     }
+}
+
+fn sysfs_fan_pct_cache() -> &'static Mutex<Option<([u8; 2], Instant)>> {
+    static CACHE: OnceLock<Mutex<Option<([u8; 2], Instant)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
+pub(crate) fn update_cached_sysfs_fan_pct(pair: [u8; 2]) {
+    if let Ok(mut guard) = sysfs_fan_pct_cache().lock() {
+        *guard = Some((pair, Instant::now()));
+    }
+}
+
+pub(crate) fn read_cached_sysfs_fan_pct(max_age: Duration) -> Option<[u8; 2]> {
+    if let Ok(guard) = sysfs_fan_pct_cache().lock() {
+        if let Some((pair, sampled_at)) = *guard {
+            if sampled_at.elapsed() < max_age {
+                return Some(pair);
+            }
+        }
+    }
+    let fresh = read_raw_sysfs_fan_pct()?;
+    update_cached_sysfs_fan_pct(fresh);
+    Some(fresh)
 }
 
 fn hardware_write_lock() -> &'static Mutex<()> {
@@ -715,21 +742,36 @@ pub fn read_quick_cpu_temp_c() -> f32 {
 }
 
 pub fn is_ec_zero_auto_unsafe() -> bool {
-    let dmi = read_trimmed(DMI_PRODUCT_NAME_PATH);
-    let nitro_present = Path::new(NITRO_SENSE_DIR).is_dir();
-    let nitro_v4 = read_trimmed(LINUWU_NITRO_V4_PARAM);
-    let has_pp = Path::new(PLATFORM_PROFILE_PATH).exists();
-    let acer_temps = read_acer_wmi_temps_mc();
-    let real_cpu_c = read_quick_cpu_temp_c();
+    static CACHED: OnceLock<bool> = OnceLock::new();
+    *CACHED.get_or_init(|| {
+        let dmi = read_trimmed(DMI_PRODUCT_NAME_PATH);
+        let nitro_present = Path::new(NITRO_SENSE_DIR).is_dir();
+        let nitro_v4 = read_trimmed(LINUWU_NITRO_V4_PARAM);
+        let has_pp = Path::new(PLATFORM_PROFILE_PATH).exists();
 
-    detect_ec_zero_auto_unsafe(
-        dmi.as_deref(),
-        nitro_present,
-        nitro_v4.as_deref(),
-        has_pp,
-        acer_temps,
-        real_cpu_c,
-    )
+        // Check static DMI / nitro_v4 conditions before touching acer-wmi hwmon EC temp sysfs.
+        if detect_ec_zero_auto_unsafe(
+            dmi.as_deref(),
+            nitro_present,
+            nitro_v4.as_deref(),
+            has_pp,
+            None,
+            0.0,
+        ) {
+            return true;
+        }
+
+        let acer_temps = read_acer_wmi_temps_mc();
+        let real_cpu_c = read_quick_cpu_temp_c();
+        detect_ec_zero_auto_unsafe(
+            dmi.as_deref(),
+            nitro_present,
+            nitro_v4.as_deref(),
+            has_pp,
+            acer_temps,
+            real_cpu_c,
+        )
+    })
 }
 
 /// Curva automática silenciosa con histéresis de bajada (3.5 °C) para equipos donde `0,0` detiene los ventiladores.
@@ -876,11 +918,11 @@ pub fn read_hardware_state() -> HardwareState {
     let battery_limiter = battery_limit_supported
         && battery_limiter_cache().load(Ordering::Relaxed);
 
-    let raw_fan_speed_pct = acer_dir
-        .as_ref()
-        .and_then(|dir| read_trimmed(dir.join("fan_speed")))
-        .map(|val| parse_fan_speed_pct(&val))
-        .unwrap_or([0, 0]);
+    let raw_fan_speed_pct = if nitro_sense_available {
+        read_cached_sysfs_fan_pct(Duration::from_secs(5)).unwrap_or([0, 0])
+    } else {
+        [0, 0]
+    };
 
     let marker = read_active_fan_marker();
     let (fan_mode, fan_speed_pct, max_fan) = crate::fan_arbiter::resolve_authoritative_fan_state(
@@ -888,6 +930,7 @@ pub fn read_hardware_state() -> HardwareState {
         marker,
         nitro_sense_available,
     );
+    let min_fan_pct = crate::fan_arbiter::effective_min_fan_pct(is_ec_zero_auto_unsafe());
     let cpu_epp = read_cpu_epp();
     let (turbo_enabled, cpu_max_perf_pct) = read_cpu_turbo_and_perf_pct();
     let cpu_limit_mode = classify_cpu_limit_mode(cpu_max_perf_pct, turbo_enabled);
@@ -901,6 +944,7 @@ pub fn read_hardware_state() -> HardwareState {
         max_fan,
         fan_mode,
         fan_speed_pct,
+        min_fan_pct,
         fan_backend,
         fan_control_writable,
         power_mode,
@@ -980,65 +1024,104 @@ fn run_privileged_helper(args: &[&str]) -> Result<(), String> {
     }
 }
 
-pub fn apply_safe_auto_fans_blocking(profile_hint: &str) -> Result<(), String> {
-    if is_ec_zero_auto_unsafe() {
-        let pct = compute_safe_auto_fan_pct(read_quick_cpu_temp_c(), None);
-        let (applied, written) = crate::fan_arbiter::with_curve_write_gate(
-            [pct, pct],
-            read_quick_cpu_temp_c(),
-            |[cpu, gpu]| {
-                let cpu_s = cpu.to_string();
-                let gpu_s = gpu.to_string();
-                run_privileged_helper(&["fan-speed", &cpu_s, &gpu_s])
-            },
-        )?;
-        if !written && applied != crate::fan_arbiter::quantize_curve_target([pct, pct]) {
-            return Err("La escritura automática está esperando el cooldown de ventiladores.".to_string());
+pub fn apply_safe_auto_fans_blocking(profile_hint: &str) -> Result<[u8; 2], String> {
+    let ec_unsafe = is_ec_zero_auto_unsafe();
+    let current_marker = read_active_fan_marker();
+    let cached_raw = read_cached_sysfs_fan_pct(Duration::from_secs(5));
+
+    // Skip redundant EC write only when Auto mode + marker + fan_speed are already cleanly aligned.
+    if let Some(FanMarkerKind::Auto(expected)) = current_marker {
+        if cached_raw == Some(expected) {
+            let already_aligned = if ec_unsafe {
+                let desired = compute_safe_auto_fan_pct(read_quick_cpu_temp_c(), Some(expected[0]));
+                expected == [desired, desired]
+            } else {
+                expected == [0, 0]
+            };
+            if already_aligned {
+                set_local_fan_marker(Some(FanMarkerKind::Auto(expected)));
+                crate::fan_arbiter::record_fan_write_gate_auto(expected);
+                return Ok(expected);
+            }
         }
-        set_local_fan_marker(Some(FanMarkerKind::Auto(applied)));
-        return Ok(());
     }
 
     if installed_helper_supports_v13() {
+        // Explicit Auto switch always uses `fan-auto` (verified against f5dc298):
+        // - Safe EC: writes `0,0` + `auto:0,0` marker
+        // - Unsafe ANV15 / nitro_v4 EC (0 RPM quirk): writes safe Auto floor + `auto:pct,pct` marker
         run_privileged_helper(&["fan-auto", profile_hint])?;
-        set_local_fan_marker(Some(FanMarkerKind::Auto([0, 0])));
-        return Ok(());
+        let applied = match read_fan_mode_marker_file() {
+            Some(FanMarkerKind::Auto(pair)) => pair,
+            _ if ec_unsafe => read_raw_sysfs_fan_pct().unwrap_or_else(|| {
+                let pct = compute_safe_auto_fan_pct(read_quick_cpu_temp_c(), None);
+                [pct, pct]
+            }),
+            _ => [0, 0],
+        };
+        set_local_fan_marker(Some(FanMarkerKind::Auto(applied)));
+        update_cached_sysfs_fan_pct(applied);
+        crate::fan_arbiter::record_fan_write_gate_auto(applied);
+        return Ok(applied);
     }
 
     // Protección compatible hacia atrás si el helper en /usr/local/bin sigue en v1.2.0
     if resolve_acer_sense_dir().is_none() {
-        return Ok(());
+        return Ok([0, 0]);
     }
+    if ec_unsafe {
+        let pct = compute_safe_auto_fan_pct(read_quick_cpu_temp_c(), None);
+        let pct_s = pct.to_string();
+        run_privileged_helper(&["fan-speed", &pct_s, &pct_s])?;
+        let applied = [pct, pct];
+        set_local_fan_marker(Some(FanMarkerKind::Auto(applied)));
+        update_cached_sysfs_fan_pct(applied);
+        crate::fan_arbiter::record_fan_write_gate_auto(applied);
+        return Ok(applied);
+    }
+
     run_privileged_helper(&["fan-speed", "0", "0"])?;
     set_local_fan_marker(Some(FanMarkerKind::Auto([0, 0])));
-    Ok(())
+    update_cached_sysfs_fan_pct([0, 0]);
+    crate::fan_arbiter::record_fan_write_gate_auto([0, 0]);
+    Ok([0, 0])
 }
 
-pub fn apply_auto_curve_step_blocking(pct: u8) -> Result<bool, String> {
-    let (applied, written) = crate::fan_arbiter::with_curve_write_gate(
-        [pct, pct],
-        read_quick_cpu_temp_c(),
-        |[cpu, gpu]| {
-            let cpu_s = cpu.to_string();
-            let gpu_s = gpu.to_string();
-            if installed_helper_supports_v13() {
-                run_privileged_helper(&["fan-auto-step", &cpu_s, &gpu_s])
-            } else {
-                run_privileged_helper(&["fan-speed", &cpu_s, &gpu_s])
-            }
-        },
-    )?;
-    let already_applied = applied == crate::fan_arbiter::quantize_curve_target([pct, pct]);
-    if written || already_applied {
+pub fn apply_auto_curve_step_blocking(
+    pct: u8,
+    max_temp_c: f32,
+    explicit: bool,
+) -> Result<bool, String> {
+    let clamped = pct.clamp(crate::fan_arbiter::effective_min_fan_pct(is_ec_zero_auto_unsafe()), 100);
+    let write_fn = |[cpu, gpu]: [u8; 2]| {
+        let cpu_s = cpu.to_string();
+        let gpu_s = gpu.to_string();
+        if installed_helper_supports_v13() {
+            run_privileged_helper(&["fan-auto-step", &cpu_s, &gpu_s])
+        } else {
+            run_privileged_helper(&["fan-speed", &cpu_s, &gpu_s])
+        }
+    };
+
+    let (applied, written) = if explicit {
+        let needs_marker_sync = !matches!(read_active_fan_marker(), Some(FanMarkerKind::Auto(p)) if p == [clamped, clamped]);
+        crate::fan_arbiter::with_explicit_fan_write([clamped, clamped], needs_marker_sync, write_fn)?
+    } else {
+        crate::fan_arbiter::with_automatic_fan_write_gate([clamped, clamped], max_temp_c, write_fn)?
+    };
+
+    if written {
         set_local_fan_marker(Some(FanMarkerKind::Auto(applied)));
+        update_cached_sysfs_fan_pct(applied);
     }
-    Ok(written || already_applied)
+    Ok(written)
 }
 
 pub fn apply_watchdog_floor_blocking(floor_pct: u8, max_temp_c: f32) -> Result<bool, String> {
-    let (applied, written) = crate::fan_arbiter::with_curve_write_gate(
-        [floor_pct.clamp(35, 100), floor_pct.clamp(35, 100)],
-        max_temp_c,
+    let clamped = floor_pct.clamp(35, 100);
+    let (applied, written) = crate::fan_arbiter::with_explicit_fan_write(
+        [clamped, clamped],
+        false,
         |[cpu, gpu]| {
             let cpu_s = cpu.to_string();
             let gpu_s = gpu.to_string();
@@ -1049,15 +1132,22 @@ pub fn apply_watchdog_floor_blocking(floor_pct: u8, max_temp_c: f32) -> Result<b
             }
         },
     )?;
-    let requested = crate::fan_arbiter::quantize_curve_target([floor_pct, floor_pct]);
-    let already_applied = applied == requested;
-    if written || already_applied {
+    if written || applied == [clamped, clamped] {
         set_local_fan_marker(Some(FanMarkerKind::Watchdog(applied)));
+        update_cached_sysfs_fan_pct(applied);
+        crate::fan_arbiter::log_fan_transition(
+            "watchdog_floor",
+            "watchdog",
+            "none",
+            max_temp_c,
+            applied[0],
+            applied,
+        );
     }
-    Ok(written || already_applied)
+    Ok(written || applied == [clamped, clamped])
 }
 
-pub fn apply_manual_fans_blocking(cpu_pct: u8, gpu_pct: u8) -> Result<(), String> {
+pub fn apply_manual_fans_blocking(cpu_pct: u8, gpu_pct: u8) -> Result<[u8; 2], String> {
     if cpu_pct == 0 && gpu_pct == 0 {
         return apply_safe_auto_fans_blocking("balanced");
     }
@@ -1074,8 +1164,10 @@ pub fn apply_manual_fans_blocking(cpu_pct: u8, gpu_pct: u8) -> Result<(), String
     let cpu_s = eff_cpu.to_string();
     let gpu_s = eff_gpu.to_string();
     run_privileged_helper(&["fan-speed", &cpu_s, &gpu_s])?;
-    set_local_fan_marker(Some(FanMarkerKind::Manual([eff_cpu, eff_gpu])));
-    Ok(())
+    let applied = [eff_cpu, eff_gpu];
+    set_local_fan_marker(Some(FanMarkerKind::Manual(applied)));
+    update_cached_sysfs_fan_pct(applied);
+    Ok(applied)
 }
 
 pub(crate) fn record_watchdog_user_intent(target: SavedFanTarget) {
@@ -1170,7 +1262,7 @@ fn write_hwmon_pwm_nodes(
 }
 
 /// Aplica modo automático respetando prioridad absoluta de `linuwu_sense` y usando backends universales solo como respaldo.
-pub(crate) fn apply_fan_auto_any_backend_blocking(profile_hint: &str) -> Result<(), String> {
+pub(crate) fn apply_fan_auto_any_backend_blocking(profile_hint: &str) -> Result<[u8; 2], String> {
     if resolve_acer_sense_dir().is_some() {
         return apply_safe_auto_fans_blocking(profile_hint);
     }
@@ -1192,25 +1284,30 @@ pub(crate) fn apply_fan_auto_any_backend_blocking(profile_hint: &str) -> Result<
             )
             .or_else(|_| {
                 run_cli_with_timeout("asusctl", &["profile", "-P", "Balanced"], Duration::from_secs(6))
-            })
+            })?;
+            Ok([0, 0])
         }
         FanBackendKind::ThinkPadAcpi => {
             let ibm_fan = Path::new("/proc/acpi/ibm/fan");
             if ibm_fan.exists() && is_path_writable(ibm_fan) {
                 fs::write(ibm_fan, "level auto\n")
-                    .map_err(|e| format!("No se pudo activar ventilación automática: {e}"))
+                    .map_err(|e| format!("No se pudo activar ventilación automática: {e}"))?;
+                Ok([0, 0])
             } else {
                 let nodes = find_writable_hwmon_pwm_nodes(Some("thinkpad"));
-                write_hwmon_pwm_nodes(&nodes, true, 0)
+                write_hwmon_pwm_nodes(&nodes, true, 0)?;
+                Ok([0, 0])
             }
         }
         FanBackendKind::DellSmmHwmon => {
             let nodes = find_writable_hwmon_pwm_nodes(Some("dell_smm"));
-            write_hwmon_pwm_nodes(&nodes, true, 0)
+            write_hwmon_pwm_nodes(&nodes, true, 0)?;
+            Ok([0, 0])
         }
         FanBackendKind::GenericHwmonPwm => {
             let nodes = find_writable_hwmon_pwm_nodes(None);
-            write_hwmon_pwm_nodes(&nodes, true, 0)
+            write_hwmon_pwm_nodes(&nodes, true, 0)?;
+            Ok([0, 0])
         }
         FanBackendKind::ReadOnly => {
             Err("Este equipo no permite controlar la velocidad de los ventiladores.".to_string())
@@ -1219,7 +1316,7 @@ pub(crate) fn apply_fan_auto_any_backend_blocking(profile_hint: &str) -> Result<
 }
 
 /// Aplica porcentaje de ventilación respetando prioridad absoluta de `linuwu_sense` y usando backends universales solo como respaldo.
-pub(crate) fn apply_fan_pct_any_backend_blocking(cpu_pct: u8, gpu_pct: u8) -> Result<(), String> {
+pub(crate) fn apply_fan_pct_any_backend_blocking(cpu_pct: u8, gpu_pct: u8) -> Result<[u8; 2], String> {
     if resolve_acer_sense_dir().is_some() {
         return apply_manual_fans_blocking(cpu_pct, gpu_pct);
     }
@@ -1252,7 +1349,8 @@ pub(crate) fn apply_fan_pct_any_backend_blocking(cpu_pct: u8, gpu_pct: u8) -> Re
                 "asusctl",
                 &["fan-curve", "-m", "Balanced", "-e", "true"],
                 Duration::from_secs(6),
-            )
+            )?;
+            Ok([pct, pct])
         }
         FanBackendKind::ThinkPadAcpi => {
             let ibm_fan = Path::new("/proc/acpi/ibm/fan");
@@ -1264,19 +1362,23 @@ pub(crate) fn apply_fan_pct_any_backend_blocking(cpu_pct: u8, gpu_pct: u8) -> Re
                     format!("level {lvl}\n")
                 };
                 fs::write(ibm_fan, cmd)
-                    .map_err(|e| format!("No se pudo ajustar ventilador ThinkPad: {e}"))
+                    .map_err(|e| format!("No se pudo ajustar ventilador ThinkPad: {e}"))?;
+                Ok([pct, pct])
             } else {
                 let nodes = find_writable_hwmon_pwm_nodes(Some("thinkpad"));
-                write_hwmon_pwm_nodes(&nodes, false, pct)
+                write_hwmon_pwm_nodes(&nodes, false, pct)?;
+                Ok([pct, pct])
             }
         }
         FanBackendKind::DellSmmHwmon => {
             let nodes = find_writable_hwmon_pwm_nodes(Some("dell_smm"));
-            write_hwmon_pwm_nodes(&nodes, false, pct)
+            write_hwmon_pwm_nodes(&nodes, false, pct)?;
+            Ok([pct, pct])
         }
         FanBackendKind::GenericHwmonPwm => {
             let nodes = find_writable_hwmon_pwm_nodes(None);
-            write_hwmon_pwm_nodes(&nodes, false, pct)
+            write_hwmon_pwm_nodes(&nodes, false, pct)?;
+            Ok([pct, pct])
         }
         FanBackendKind::ReadOnly => {
             Err("Este equipo no permite controlar la velocidad de los ventiladores.".to_string())
@@ -1293,7 +1395,8 @@ fn current_safe_auto_step_pct(raw_pct: [u8; 2], marker: Option<FanMarkerKind>) -
 }
 
 /// Si el modo lógico actual es `Auto` en hardware `nitro_v4` / `ANV15` donde `0,0` es inseguro,
-/// adapta suavemente el ciclo PWM según temperatura real de CPU sin perder el estado `Auto`.
+/// adapta suavemente el ciclo PWM según temperatura real de CPU sin perder el estado `Auto`
+/// y sin leer sysfs EC innecesariamente en reposo.
 pub fn maybe_step_software_auto_curve_blocking(cpu_temp_c: f32) -> Option<HardwareState> {
     if !crate::fan_arbiter::is_arbiter_in_auto_mode() {
         return None;
@@ -1310,11 +1413,16 @@ pub fn maybe_step_software_auto_curve_blocking(cpu_temp_c: f32) -> Option<Hardwa
         return None;
     }
 
-    let raw_pct = read_raw_sysfs_fan_pct()?;
+    // Read tmpfs/in-memory marker first to avoid polling linuwu_sense EC sysfs every 6 s.
     let marker = read_active_fan_marker();
-
-    // Solo ajusta objetivos ya identificados como Safe Auto; conserva porcentajes manuales.
-    let current_auto_pct = current_safe_auto_step_pct(raw_pct, marker)?;
+    let current_auto_pct = match marker {
+        Some(FanMarkerKind::Auto(pair)) => pair[0],
+        Some(FanMarkerKind::Manual(_)) | Some(FanMarkerKind::Watchdog(_)) => return None,
+        None => {
+            let raw_pct = read_cached_sysfs_fan_pct(Duration::from_secs(30))?;
+            current_safe_auto_step_pct(raw_pct, None)?
+        }
+    };
 
     let target_pct = compute_safe_auto_fan_pct(
         cpu_temp_c,
@@ -1326,7 +1434,16 @@ pub fn maybe_step_software_auto_curve_blocking(cpu_temp_c: f32) -> Option<Hardwa
     );
 
     if target_pct != current_auto_pct {
-        if apply_auto_curve_step_blocking(target_pct).is_ok_and(|written| written) {
+        if apply_auto_curve_step_blocking(target_pct, cpu_temp_c, false).is_ok_and(|written| written)
+        {
+            crate::fan_arbiter::log_fan_transition(
+                "auto_step",
+                "auto",
+                "safe_auto",
+                cpu_temp_c,
+                target_pct,
+                [target_pct, target_pct],
+            );
             return Some(read_hardware_state());
         }
     }
@@ -1422,25 +1539,19 @@ pub async fn set_fan_speeds(cpu_pct: u8, gpu_pct: u8) -> Result<HardwareState, S
     }
 
     tauri::async_runtime::spawn_blocking(move || {
+        let cpu_temp = read_quick_cpu_temp_c();
         if cpu_pct == 0 && gpu_pct == 0 {
-            apply_fan_auto_any_backend_blocking("balanced")?;
-            record_watchdog_user_intent(SavedFanTarget::Auto);
-            crate::fan_arbiter::sync_arbiter_from_manual_pair(0, 0);
-        } else {
-            let (applied, written) = crate::fan_arbiter::with_curve_write_gate(
-                [cpu_pct, gpu_pct],
-                read_quick_cpu_temp_c(),
-                |[cpu, gpu]| apply_fan_pct_any_backend_blocking(cpu, gpu),
+            let snap = crate::fan_arbiter::apply_arbiter_mode_blocking(
+                crate::fan_arbiter::FanArbiterMode::Auto,
+                cpu_temp,
+                0.0,
+                true,
             )?;
-            if !written
-                && applied != crate::fan_arbiter::quantize_curve_target([cpu_pct, gpu_pct])
-            {
-                return Err("La escritura espera el cooldown global de ventiladores.".to_string());
-            }
-            record_watchdog_user_intent(SavedFanTarget::Manual(applied));
-            crate::fan_arbiter::sync_arbiter_from_manual_pair(applied[0], applied[1]);
+            Ok(snap.hardware)
+        } else {
+            let snap = crate::fan_arbiter::apply_manual_pair_blocking(cpu_pct, gpu_pct, cpu_temp)?;
+            Ok(snap.hardware)
         }
-        Ok(read_hardware_state())
     })
     .await
     .map_err(|e| format!("Error interno al ajustar ventiladores: {e}"))?
@@ -1450,31 +1561,21 @@ pub fn apply_power_mode_blocking(mode: PowerModeId) -> Result<HardwareState, Str
     let _write_guard = hardware_write_lock()
         .lock()
         .unwrap_or_else(|e| e.into_inner());
+    let cpu_temp = read_quick_cpu_temp_c();
     match mode {
         PowerModeId::Quiet => {
-            apply_safe_auto_fans_blocking("quiet")?;
+            crate::fan_arbiter::apply_power_mode_fans_blocking(mode, "quiet", cpu_temp)?;
             run_privileged_helper(&["cpu-limit", "eco"])?;
-            record_watchdog_user_intent(SavedFanTarget::Auto);
         }
         PowerModeId::Balanced => {
-            apply_safe_auto_fans_blocking("balanced")?;
+            crate::fan_arbiter::apply_power_mode_fans_blocking(mode, "balanced", cpu_temp)?;
             run_privileged_helper(&["cpu-limit", "gaming"])?;
-            record_watchdog_user_intent(SavedFanTarget::Auto);
         }
         PowerModeId::Turbo => {
-            let (applied, written) = crate::fan_arbiter::with_curve_write_gate(
-                [80, 80],
-                read_quick_cpu_temp_c(),
-                |[cpu, gpu]| apply_fan_pct_any_backend_blocking(cpu, gpu),
-            )?;
-            if !written && applied != crate::fan_arbiter::quantize_curve_target([80, 80]) {
-                return Err("La escritura espera el cooldown global de ventiladores.".to_string());
-            }
+            crate::fan_arbiter::apply_power_mode_fans_blocking(mode, "turbo", cpu_temp)?;
             run_privileged_helper(&["power-mode", mode.as_str()])?;
-            record_watchdog_user_intent(SavedFanTarget::Manual([80, 80]));
         }
     }
-    crate::fan_arbiter::sync_arbiter_from_power_mode(mode);
     Ok(read_hardware_state())
 }
 
@@ -1486,7 +1587,14 @@ pub async fn set_power_mode(app: AppHandle, mode: PowerModeId) -> Result<Hardwar
 
     crate::record_manual_power_mode_change(&app);
     crate::apply_hardware_state_to_runtime(&app, &hw);
-    let _ = app.emit("klementine://hardware-changed", hw.clone());
+    let snap = tauri::async_runtime::spawn_blocking(crate::fan_arbiter::build_fan_arbiter_snapshot)
+        .await
+        .ok();
+    if let Some(snapshot) = snap {
+        crate::fan_arbiter::emit_fan_arbiter_update(&app, &snapshot);
+    } else {
+        let _ = app.emit("klementine://hardware-changed", hw.clone());
+    }
     Ok(hw)
 }
 

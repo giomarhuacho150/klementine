@@ -1573,8 +1573,28 @@ fn read_fans_rpm_from_hwmon_root(hwmon_root: &Path, prefer_acer_linuwu: bool) ->
     fallback_rpms
 }
 
+fn last_fans_rpm_cache() -> &'static Mutex<(u32, u32)> {
+    static CACHE: OnceLock<Mutex<(u32, u32)>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new((0, 0)))
+}
+
+pub(crate) fn last_cached_fans_rpm() -> (u32, u32) {
+    last_fans_rpm_cache()
+        .lock()
+        .map(|g| *g)
+        .unwrap_or((0, 0))
+}
+
 pub(crate) fn read_fans_rpm(prefer_acer_linuwu: bool) -> Vec<u32> {
-    read_fans_rpm_from_hwmon_root(Path::new("/sys/class/hwmon"), prefer_acer_linuwu)
+    let rpms = read_fans_rpm_from_hwmon_root(Path::new("/sys/class/hwmon"), prefer_acer_linuwu);
+    if !rpms.is_empty() {
+        let cpu = rpms.first().copied().unwrap_or(0);
+        let gpu = rpms.get(1).copied().unwrap_or(0);
+        if let Ok(mut guard) = last_fans_rpm_cache().lock() {
+            *guard = (cpu, gpu);
+        }
+    }
+    rpms
 }
 
 fn compute_disk_usage_gb(total_bytes: u64, available_bytes: u64) -> (u8, f32, f32, f32) {

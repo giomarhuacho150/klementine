@@ -340,6 +340,7 @@ export const en: Record<TranslationKey, string> = {
   "fansSettings.bandStrong": "Strong",
   "fansSettings.bandMax": "Max",
   "fansSettings.protectionZone": "Safety ≥85°",
+  "fansSettings.hardwareMinFloor": "Hardware min {pct}%",
   "fansSettings.chartAria": "Interactive fan curve editor",
   "fansSettings.pointAria": "Point {idx}: {temp}°C at {pct}%",
   "fansSettings.tempDownAria": "Decrease point temperature",

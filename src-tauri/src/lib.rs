@@ -28,9 +28,10 @@ use components::{
 use diagnostics::run_deep_diagnostic;
 use fan_arbiter::{
     apply_arbiter_mode_blocking, cancel_fan_preview, emit_fan_arbiter_update,
-    get_fan_arbiter_state, is_arbiter_in_curve_mode, is_fan_shutdown_requested, preview_fan_speed,
-    request_fan_shutdown, save_fan_curve_config, set_fan_arbiter_mode, step_user_curve_blocking,
-    teardown_fan_control_on_exit_blocking, with_curve_write_gate, FanArbiterMode, ManualFanPreset,
+    evaluate_fan_curve_target, get_fan_arbiter_state, is_arbiter_in_curve_mode,
+    is_fan_shutdown_requested, preview_fan_speed, request_fan_shutdown, save_fan_curve_config,
+    set_fan_arbiter_mode, step_user_curve_blocking, teardown_fan_control_on_exit_blocking,
+    with_explicit_fan_write, FanArbiterMode, ManualFanPreset,
 };
 use feedback::submit_feedback;
 use hardware::{
@@ -1671,20 +1672,15 @@ fn spawn_thermal_safety_watchdog_loop(app: AppHandle) {
                     }
                     Some(WatchdogAction::Release { restore_target }) => {
                         let res = match restore_target {
-                            SavedFanTarget::Auto => apply_safe_auto_fans_blocking("balanced"),
+                            SavedFanTarget::Auto => {
+                                apply_safe_auto_fans_blocking("balanced").map(|_| ())
+                            }
                             SavedFanTarget::Manual([c, g]) => {
-                                with_curve_write_gate([c, g], max_temp_c, |[cpu, gpu]| {
-                                    apply_manual_fans_blocking(cpu, gpu)
+                                with_explicit_fan_write([c, g], true, |[cpu, gpu]| {
+                                    apply_manual_fans_blocking(cpu, gpu).map(|_| ())
                                 })
-                                .and_then(|(applied, written)| {
-                                    if written
-                                        || applied == fan_arbiter::quantize_curve_target([c, g])
-                                    {
-                                        record_watchdog_user_intent(SavedFanTarget::Manual(applied));
-                                        Ok(())
-                                    } else {
-                                        Err("La restauración espera el cooldown de ventiladores.".to_string())
-                                    }
+                                .map(|(applied, _)| {
+                                    record_watchdog_user_intent(SavedFanTarget::Manual(applied));
                                 })
                             }
                         };
@@ -2646,13 +2642,18 @@ fn setup_system_tray(app: &tauri::App, initial_hw: &HardwareState) -> tauri::Res
             "tray_fan_auto" => {
                 let app_handle = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    match set_fan_speeds(0, 0).await {
-                        Ok(hw) => {
-                            apply_hardware_state_to_runtime(&app_handle, &hw);
-                            let _ = app_handle.emit("klementine://hardware-changed", hw);
-                            if let Ok(snap) = get_fan_arbiter_state().await {
-                                let _ = app_handle.emit("klementine://fan-arbiter-changed", snap);
-                            }
+                    let res = tauri::async_runtime::spawn_blocking(|| {
+                        let cpu_temp = read_quick_cpu_temp_c();
+                        apply_arbiter_mode_blocking(FanArbiterMode::Auto, cpu_temp, 0.0, true)
+                    })
+                    .await
+                    .map_err(|e| format!("Error ajustando ventiladores en Auto: {e}"))
+                    .and_then(|inner| inner);
+
+                    match res {
+                        Ok(snap) => {
+                            apply_hardware_state_to_runtime(&app_handle, &snap.hardware);
+                            emit_fan_arbiter_update(&app_handle, &snap);
                             let _ = app_handle.emit("klementine://preset-cleared", ());
                             let en = is_english_lang(&app_handle);
                             let _ = app_handle.emit(
@@ -2938,6 +2939,7 @@ pub fn run() {
             get_hardware_state,
             generate_hardware_support_report,
             get_fan_arbiter_state,
+            evaluate_fan_curve_target,
             set_fan_arbiter_mode,
             save_fan_curve_config,
             preview_fan_speed,

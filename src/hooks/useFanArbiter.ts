@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
     FanArbiterSnapshot,
     FanCurveConfig,
+    FanCurveEvaluation,
     FanCurvePoint,
     FanCurvePresetId,
     FanModeId,
@@ -43,6 +44,29 @@ export const DEFAULT_FAN_CURVE_CONFIG: FanCurveConfig = {
     hysteresisC: 5,
     smoothingSecs: 7,
 };
+
+export function clampCurvePointsToMin(points: FanCurvePoint[], minPct: number): FanCurvePoint[] {
+    const floor = Math.max(20, Math.min(100, Math.round(minPct)));
+    return points.map(p => ({
+        tempC: p.tempC,
+        fanPct: Math.max(floor, Math.min(100, Math.round(p.fanPct))),
+    }));
+}
+
+export async function evaluateFanCurveTarget(
+    points: FanCurvePoint[],
+    tempC: number,
+): Promise<FanCurveEvaluation | null> {
+    if (!isInTauri()) return null;
+    try {
+        return await invoke<FanCurveEvaluation>("evaluate_fan_curve_target", {
+            points,
+            tempC,
+        });
+    } catch {
+        return null;
+    }
+}
 
 export function formatFanModeEs(mode: FanModeId, speedPct?: number, maxFan?: boolean): string {
     if (maxFan || mode === "max") return "Max Fan";

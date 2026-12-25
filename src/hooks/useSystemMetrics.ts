@@ -87,6 +87,7 @@ function hardwareEqual(a: HardwareState, b: HardwareState): boolean {
     a.fanMode === b.fanMode &&
     a.fanSpeedPct[0] === b.fanSpeedPct[0] &&
     a.fanSpeedPct[1] === b.fanSpeedPct[1] &&
+    a.minFanPct === b.minFanPct &&
     a.fanBackend === b.fanBackend &&
     a.fanControlWritable === b.fanControlWritable &&
     a.powerMode === b.powerMode &&

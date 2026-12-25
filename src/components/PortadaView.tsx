@@ -1741,10 +1741,12 @@ export function PortadaView({
     ? powerModes.map((item) => ({ ...item, title: dockPowerMutedTooltip }))
     : powerModes;
 
+  const minFanPct = hw.minFanPct ?? 20;
+
   const handleFanModeClick = async (mode: "auto" | "curve" | "manual") => {
     if (!canControlFans || fanBusy) return;
     if (mode === "manual") {
-      const targetPct = Math.max(20, fanSliderPct > 0 ? fanSliderPct : 55);
+      const targetPct = Math.max(minFanPct, fanSliderPct > 0 ? fanSliderPct : 55);
       setPendingFanMode("manual");
       setFanManualSelected(true);
       setFanSliderPct(targetPct);
@@ -1801,7 +1803,7 @@ export function PortadaView({
 
   const handleFanSliderCommit = async (pct: number) => {
     if (!canControlFans || fanBusy) return;
-    const clamped = Math.max(20, Math.min(100, Math.round(pct)));
+    const clamped = Math.max(minFanPct, Math.min(100, Math.round(pct)));
     setPendingFanMode("manual");
     setFanBusy(true);
     try {
@@ -3505,11 +3507,11 @@ export function PortadaView({
                 {showFanSlider ? (
                   <div className="km-reveal-in mt-2.5 flex items-center gap-3 px-0.5 pt-0.5">
                     <KlementineSlider
-                      min={20}
+                      min={minFanPct}
                       max={100}
                       step={5}
                       disabled={fanBusy}
-                      value={Math.max(20, fanSliderPct)}
+                      value={Math.max(minFanPct, fanSliderPct)}
                       ariaLabel={t("fans.manualSpeedAria")}
                       onChange={(val) => {
                         setFanManualSelected(true);

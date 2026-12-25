@@ -1,7 +1,7 @@
 {
     "name": "klementine",
     "private": true,
-    "version": "1.3.4",
+    "version": "1.3.5",
     "author": "Klementine Contributors",
     "license": "MIT",
     "type": "module",

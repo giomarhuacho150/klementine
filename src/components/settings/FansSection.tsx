@@ -7,11 +7,17 @@ import {
     type KeyboardEvent as ReactKeyboardEvent,
     type PointerEvent as ReactPointerEvent,
 } from "react";
-import { DEFAULT_FAN_CURVE_CONFIG, FAN_CURVE_PRESETS } from "../../hooks/useFanArbiter";
+import {
+    clampCurvePointsToMin,
+    DEFAULT_FAN_CURVE_CONFIG,
+    evaluateFanCurveTarget,
+    FAN_CURVE_PRESETS,
+} from "../../hooks/useFanArbiter";
 import { useI18n } from "../../i18n";
 import type {
     FanArbiterSnapshot,
     FanCurveConfig,
+    FanCurveEvaluation,
     FanCurvePoint,
     FanCurvePresetId,
     FanModeId,
@@ -95,6 +101,7 @@ function computeUpdatedCurvePoints(
     index: number,
     rawTemp: number,
     rawPct: number,
+    minPct: number,
 ): FanCurvePoint[] {
     const pts = prevPoints.map(p => ({ ...p }));
     if (index < 0 || index >= pts.length) return pts;
@@ -102,7 +109,7 @@ function computeUpdatedCurvePoints(
     const minT = index === 0 ? 32 : pts[index - 1].tempC + 4;
     const maxT = index === pts.length - 1 ? 96 : pts[index + 1].tempC - 4;
     const nextTemp = Math.max(minT, Math.min(maxT, Math.round(rawTemp)));
-    const nextPct = Math.max(MIN_PCT, Math.min(MAX_PCT, Math.round(rawPct)));
+    const nextPct = Math.max(minPct, Math.min(MAX_PCT, Math.round(rawPct)));
 
     pts[index] = { tempC: nextTemp, fanPct: nextPct };
 
@@ -137,23 +144,6 @@ function xToTemp(x: number): number {
 function yToPct(y: number): number {
     const ratio = Math.max(0, Math.min(1, (y - PAD_T) / PLOT_H));
     return Math.round(MAX_PCT - ratio * (MAX_PCT - MIN_PCT));
-}
-
-function interpolateLocal(points: FanCurvePoint[], tempC: number): number {
-    if (points.length === 0) return 32;
-    if (tempC <= points[0].tempC) return points[0].fanPct;
-    const last = points[points.length - 1];
-    if (tempC >= last.tempC) return last.fanPct;
-    for (let i = 0; i < points.length - 1; i++) {
-        const a = points[i];
-        const b = points[i + 1];
-        if (tempC >= a.tempC && tempC <= b.tempC) {
-            const span = Math.max(0.001, b.tempC - a.tempC);
-            const t = (tempC - a.tempC) / span;
-            return Math.round(a.fanPct + t * (b.fanPct - a.fanPct));
-        }
-    }
-    return last.fanPct;
 }
 
 function cloneCurve(cfg: FanCurveConfig): FanCurveConfig {
@@ -258,7 +248,14 @@ export function FansSection({
         hw.fanControlWritable ??
         ((profile?.capabilities.fanControl ?? hw.nitroSenseAvailable) && hw.helperInstalled);
 
-    const savedCurve = arbiter?.curve ?? DEFAULT_FAN_CURVE_CONFIG;
+    const effectiveMinPct = Math.max(MIN_PCT, arbiter?.minFanPct ?? hw.minFanPct ?? MIN_PCT);
+    const savedCurve = useMemo<FanCurveConfig>(() => {
+        const raw = arbiter?.curve ?? DEFAULT_FAN_CURVE_CONFIG;
+        return {
+            ...raw,
+            points: clampCurvePointsToMin(raw.points, effectiveMinPct),
+        };
+    }, [arbiter?.curve, effectiveMinPct]);
     const [draftCurve, setDraftCurve] = useState<FanCurveConfig>(() => cloneCurve(savedCurve));
     const draftCurveRef = useRef<FanCurveConfig>(draftCurve);
     draftCurveRef.current = draftCurve;
@@ -363,14 +360,13 @@ export function FansSection({
         if (
             !dirty &&
             !savingInFlightRef.current &&
-            arbiter?.curve &&
-            !curvesEqual(draftCurveRef.current, arbiter.curve)
+            !curvesEqual(draftCurveRef.current, savedCurve)
         ) {
-            const cloned = cloneCurve(arbiter.curve);
+            const cloned = cloneCurve(savedCurve);
             setDraftCurve(cloned);
             syncRenderedPointsImmediate(cloned.points);
         }
-    }, [arbiter?.curve, dirty, syncRenderedPointsImmediate]);
+    }, [savedCurve, dirty, syncRenderedPointsImmediate]);
 
     // Cierra el popover flotante «¿Cómo funciona?» al pulsar fuera o Esc
     useEffect(() => {
@@ -421,15 +417,37 @@ export function FansSection({
     const effectiveTempC = Math.max(cpuTemp, gpuTemp);
     const maxRpm = metrics.fansRpm.length > 0 ? Math.round(Math.max(...metrics.fansRpm)) : 0;
 
-    const curveAskPct = useMemo(
-        () => interpolateLocal(draftCurve.points, effectiveTempC || 50),
-        [draftCurve.points, effectiveTempC],
-    );
+    // Evaluación única autoritativa del backend (cero matemática duplicada en el frontend)
+    const [backendDraftEval, setBackendDraftEval] = useState<FanCurveEvaluation | null>(null);
+    const useLiveArbiterTarget =
+        isCurveActive &&
+        !hasUnsavedChanges &&
+        !arbiter?.previewActive &&
+        typeof arbiter?.targetPct === "number" &&
+        arbiter.targetPct > 0;
+
+    useEffect(() => {
+        if (useLiveArbiterTarget) return;
+        let cancelled = false;
+        void evaluateFanCurveTarget(draftCurve.points, effectiveTempC || 50).then(res => {
+            if (!cancelled && res) {
+                setBackendDraftEval(res);
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [draftCurve.points, effectiveTempC, useLiveArbiterTarget]);
+
+    const curveAskPct = useLiveArbiterTarget
+        ? arbiter.targetPct
+        : (backendDraftEval?.targetPct ??
+          (arbiter?.targetPct && arbiter.targetPct > 0 ? arbiter.targetPct : effectiveMinPct));
 
     const safeSelectedIdx = Math.max(0, Math.min(draftCurve.points.length - 1, selectedIdx));
     const selectedPoint = draftCurve.points[safeSelectedIdx] ?? {
         tempC: 62,
-        fanPct: 32,
+        fanPct: Math.max(32, effectiveMinPct),
     };
 
     const selectedMinTemp = safeSelectedIdx === 0 ? 32 : draftCurve.points[safeSelectedIdx - 1].tempC + 4;
@@ -438,7 +456,13 @@ export function FansSection({
 
     const updatePointAt = useCallback(
         (index: number, rawTemp: number, rawPct: number) => {
-            const nextPts = computeUpdatedCurvePoints(draftCurveRef.current.points, index, rawTemp, rawPct);
+            const nextPts = computeUpdatedCurvePoints(
+                draftCurveRef.current.points,
+                index,
+                rawTemp,
+                rawPct,
+                effectiveMinPct,
+            );
             syncRenderedPointsImmediate(nextPts);
             setDraftCurve(prev => ({
                 ...prev,
@@ -447,7 +471,7 @@ export function FansSection({
             }));
             setDirty(true);
         },
-        [syncRenderedPointsImmediate],
+        [effectiveMinPct, syncRenderedPointsImmediate],
     );
 
     const clientToSvgCoords = useCallback((clientX: number, clientY: number) => {
@@ -519,7 +543,7 @@ export function FansSection({
         if (applyingCurve || savingInFlightRef.current) return;
         const nextCurve: FanCurveConfig = {
             preset,
-            points: FAN_CURVE_PRESETS[preset].map(p => ({ ...p })),
+            points: clampCurvePointsToMin(FAN_CURVE_PRESETS[preset], effectiveMinPct),
             hysteresisC: 5,
             smoothingSecs: 7,
         };
@@ -549,7 +573,10 @@ export function FansSection({
 
     const handleResetCurve = async () => {
         if (applyingCurve || savingInFlightRef.current) return;
-        const defaultCopy = cloneCurve(DEFAULT_FAN_CURVE_CONFIG);
+        const defaultCopy: FanCurveConfig = {
+            ...cloneCurve(DEFAULT_FAN_CURVE_CONFIG),
+            points: clampCurvePointsToMin(DEFAULT_FAN_CURVE_CONFIG.points, effectiveMinPct),
+        };
         setDraftCurve(defaultCopy);
         morphRenderedPointsTo(defaultCopy.points);
         setSelectedIdx(curr => Math.min(curr, defaultCopy.points.length - 1));
@@ -680,12 +707,10 @@ export function FansSection({
         activeTooltipIdx !== null ? (renderedPoints[activeTooltipIdx] ?? activeTooltipPt) : null;
 
     const liveDisplayTemp = effectiveTempC > 0 ? effectiveTempC : 0;
-    const liveCurvePct = useMemo(
-        () => interpolateLocal(renderedPoints, liveDisplayTemp || 50),
-        [renderedPoints, liveDisplayTemp],
-    );
+    const liveCurvePct = curveAskPct;
     const liveX = tempToX(liveDisplayTemp > 0 ? liveDisplayTemp : 45);
     const liveY = pctToY(liveCurvePct);
+    const hardwareMinY = pctToY(effectiveMinPct);
     const liveThermalColor = thermalColorForTemp(liveDisplayTemp || 45);
     const livePillW = 92;
     const livePillH = 24;
@@ -914,6 +939,41 @@ export function FansSection({
                             );
                         })}
 
+                        {/* Banda explícita del mínimo de hardware cuando el EC exige piso > 20% (ej. nitro_v4: 25%) */}
+                        {effectiveMinPct > MIN_PCT ? (
+                            <g pointerEvents="none">
+                                <rect
+                                    x={PAD_L}
+                                    y={hardwareMinY}
+                                    width={PLOT_W}
+                                    height={Math.max(0, pctToY(MIN_PCT) - hardwareMinY)}
+                                    fill="var(--km-text-muted)"
+                                    fillOpacity="0.08"
+                                />
+                                <line
+                                    x1={PAD_L}
+                                    y1={hardwareMinY}
+                                    x2={CHART_W - PAD_R}
+                                    y2={hardwareMinY}
+                                    stroke="var(--km-text-muted)"
+                                    strokeOpacity="0.45"
+                                    strokeWidth="1"
+                                    strokeDasharray="4 4"
+                                />
+                                <text
+                                    x={PAD_L + 10}
+                                    y={hardwareMinY - 5}
+                                    textAnchor="start"
+                                    fontSize="10.5"
+                                    fontWeight="600"
+                                    fill="var(--km-text-muted)"
+                                    opacity="0.88"
+                                >
+                                    {t("fansSettings.hardwareMinFloor", { pct: effectiveMinPct })}
+                                </text>
+                            </g>
+                        ) : null}
+
                         {/* Zona de protección automática >= 85 °C */}
                         <rect
                             x={safetyZoneX}
@@ -1135,7 +1195,7 @@ export function FansSection({
                                             temp: pt.tempC,
                                             pct: pt.fanPct,
                                         })}
-                                        aria-valuemin={MIN_PCT}
+                                        aria-valuemin={effectiveMinPct}
                                         aria-valuemax={MAX_PCT}
                                         aria-valuenow={pt.fanPct}
                                         onFocus={() => setSelectedIdx(idx)}
@@ -1241,7 +1301,7 @@ export function FansSection({
                         <div className="km-chip flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--km-border-soft)] px-1 py-0.5">
                             <button
                                 type="button"
-                                disabled={!canControlFans || selectedPoint.fanPct <= MIN_PCT}
+                                disabled={!canControlFans || selectedPoint.fanPct <= effectiveMinPct}
                                 onClick={() =>
                                     updatePointAt(safeSelectedIdx, selectedPoint.tempC, selectedPoint.fanPct - 2)
                                 }
