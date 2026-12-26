@@ -6,7 +6,7 @@
 
 **Centro de control nativo, ligero y térmicamente seguro para Linux**
 
-<sub>v1.3.0 · Portátiles y sobremesa · Wayland y X11 · Rust + Tauri 2 · Licencia MIT</sub>
+<sub>v1.3.5 · Portátiles y sobremesa · Wayland y X11 · Rust + Tauri 2 · Licencia MIT</sub>
 
 <p>
   <a href="README.md">English</a> · <strong>Español</strong>
