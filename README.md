@@ -6,7 +6,7 @@
 
 **Lightweight native hardware, thermal & desktop control center for Linux**
 
-<sub>v1.3.0 · Laptops & Desktops · Wayland & X11 · Rust + Tauri 2 · MIT License</sub>
+<sub>v1.3.5 · Laptops & Desktops · Wayland & X11 · Rust + Tauri 2 · MIT License</sub>
 
 <p>
   <strong>English</strong> · <a href="README.es.md">Español</a>
