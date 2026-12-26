@@ -13,7 +13,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/giomarhuacho150/klementine/releases/latest"><strong>Download v1.3.0</strong></a> ·
+  <a href="https://github.com/giomarhuacho150/klementine/releases/latest"><strong>Latest Release</strong></a> ·
   <a href="#features"><strong>Features</strong></a> ·
   <a href="#installation"><strong>Installation</strong></a> ·
   <a href="#thermal-safety"><strong>Thermal Safety</strong></a> ·
@@ -23,6 +23,7 @@
 </div>
 
 ---
+
 <p align="center">
   <img src="docs/preview.png" alt="Klementine desktop preview" width="900" />
 </p>
@@ -31,28 +32,31 @@
   <img src="docs/fans-curve.png" alt="Klementine thermal fan curve editor" width="900" />
 </p>
 
-Klementine is a fast, quiet, zero-bloat Linux desktop control center built with **Rust**, **Tauri 2**, and **React**. Born on the Acer Nitro V15 and expanding universally across Linux laptops and desktops, it puts thermal-safe fan control, power profiles, live telemetry, media & audio controls, and passive background instant replay on top of your own wallpaper—while idling at **0% CPU in the system tray**.
+Klementine is a fast, quiet Linux desktop control center built with **Rust**, **Tauri 2**, and **React**. Originally developed on the Acer Nitro V15 and expanding across Linux laptops and desktops, it brings thermal-safe fan control, power profiles, live telemetry, media & audio controls, and passive background instant replay onto your own wallpaper—while idling at **0% CPU in the system tray**.
 
 ## Features
 
-- **Thermal-Safe Fan Engine & Custom Curves**
-  - Direct `Auto`, `Curve`, `Manual`, and `Max Fan` control with a smooth interactive curve editor and safe 10-second live speed preview.
-  - Built-in thermal safety guarantees: `fan-auto` with `coretemp` hysteresis, hardware `0,0` stall protection on `ANV15` / `nitro_v4`, `km-thermal-watchdog`, and automatic emergency fan floors (`≥85 °C` / `≥92 °C`) enforced in the backend and helper.
+- **Unified Fan Curve Engine**
+  - Backend Rust arbiter acts as the single source of truth across `Auto`, `Curve`, `Manual`, and `Max Fan`, with an interactive curve editor and safe 10-second live speed preview.
+  - Predictable thermal behavior: 7 s smoothing, 5 °C downward hysteresis, 5% deadband, immediate response on explicit user changes, and transparent hardware minimum floor display (e.g., `25%` on `nitro_v4` / `ANV15` ECs).
+- **Reliable `Auto` Mode & Low-Overhead EC Caching**
+  - Safe `klementine-helper fan-auto` restoration on `nitro_v4` (`linuwu_sense`) without `0,0` stall traps.
+  - Cached EC/sysfs reads (`5 s` write-through cache, `OnceLock` capability caching, and `/run/klementine/fan_mode` tmpfs state) avoid unnecessary EC polling and prevent audio glitches.
 - **Universal Linux Hardware Backends**
-  - Auto-detects and adapts cleanly to laptops and desktops: `linuwu_sense` (Acer Predator/Nitro), `asusctl` (ASUS ROG/TUF), `thinkpad_acpi` (ThinkPad), `dell-smm-hwmon` (Dell), generic `hwmon` PWM controllers, Intel/AMD CPU limits, and kernel 80% battery charge thresholds.
+  - Auto-detects laptops and desktops: `linuwu_sense` (Acer Predator/Nitro), `asusctl` (ASUS ROG/TUF), `thinkpad_acpi` (ThinkPad), `dell-smm-hwmon` (Dell), generic `hwmon` PWM controllers, Intel/AMD CPU limits, and kernel 80% battery charge thresholds.
   - Privileged writes go through a minimal audited Polkit helper (`klementine-helper`)—the UI never runs as `root`.
-- **0%-Idle-CPU Static Liquid Glass UI**
-  - Edge-to-edge local wallpaper canvas with adaptive smoked/crystal/matte cards, **zero live CSS `backdrop-filter: blur`** and **zero infinite 60 FPS animations**, keeping WebKitGTK idle CPU under 1–3% (and 0% when minimized to tray).
-  - Drag, resize, and toggle desktop widgets: **CPU**, **GPU** (respects hybrid `D3cold` sleep), **Fans**, **System**, **Clock**, **Music** (MPRIS), **Audio** (PipeWire/PulseAudio sink & volume), and **Open apps**.
-  - **Clean background (`Z`)** mode and compact floating **Pill mode**.
-- **Smart System Tray & Automation**
+- **Static Liquid Glass UI (0% Tray Idle CPU)**
+  - Edge-to-edge local wallpaper canvas with adaptive smoked/crystal/matte cards, **zero live CSS `backdrop-filter: blur`** and **zero infinite 60 FPS animations**, keeping WebKitGTK idle CPU around 1–3% (and 0% when minimized to tray).
+  - Drag, resize, and toggle desktop widgets: **CPU**, **GPU** (respects hybrid `D3cold` sleep), **Fans**, **System**, **Clock**, **Music** (MPRIS), **Audio** (PipeWire/PulseAudio sink & volume), and **Open apps**, plus **Clean background (`Z`)** and compact floating **Pill mode**.
+- **Wayland / KDE Plasma 6 System Tray & Automation**
   - Dynamic tray tooltip with live temperatures and active profile, instant profile switching, 1-click clip saving, and optional autostart minimized.
+  - Non-blocking tray shutdown with bounded exit teardown (`<= 1.6 s`) that cleanly stops background recording and restores safe `fan-auto` control when exiting from a custom curve.
   - **Automatic power saving on unplug** (AC/Battery switching) and **per-app automatic profiles** that apply your chosen preset when a game or app launches.
 - **Passive Background Instant Replay (`30 s · 3 min · 5 min`)**
   - Powered by `gpu-screen-recorder`, keeps recent moments in memory without filling your disk.
-  - Starts silently when enabled, automatically yields during full screen recordings and resumes afterward, and exposes a clean 1-click **Save clip (`30 s` / `3 min` / `5 min`)** button from the dock, Pill mode, and system tray.
+  - Starts silently when enabled, yields during full screen recordings and resumes afterward, and provides 1-click **Save clip (`30 s` / `3 min` / `5 min`)** from the dock, Pill mode, and system tray.
 - **Native Bilingual UI (`EN / ES`)**
-  - Auto-detects your system locale (`LANG` / `LC_ALL`) with instant live switching in **Settings → General**, including the system tray menu.
+  - Auto-detects your system locale (`LANG` / `LC_ALL`) with live switching in **Settings → General**, including the system tray menu.
 
 ---
 
@@ -68,43 +72,41 @@ curl -fsSL https://raw.githubusercontent.com/giomarhuacho150/klementine/master/s
 
 ### Debian, Ubuntu & derivatives (`.deb`)
 
-Download `Klementine_1.3.0_amd64.deb` from [GitHub Releases](https://github.com/giomarhuacho150/klementine/releases/latest) and install it (includes the Polkit helper and rules):
+Download `Klementine_*_amd64.deb` from [GitHub Releases](https://github.com/giomarhuacho150/klementine/releases/latest) and install it (includes the Polkit helper and rules):
 
 ```bash
-sudo apt install ./Klementine_1.3.0_amd64.deb
+sudo apt install ./Klementine_*_amd64.deb
 ```
 
-### Arch Linux, CachyOS & derivatives (AUR)
+### Arch Linux, CachyOS & derivatives (AUR template)
 
-Once published to the AUR, install with your favorite helper:
+The `klementine-bin` package is prepared in [`packaging/aur/PKGBUILD.template`](packaging/aur/PKGBUILD.template) (not yet published to the AUR). Until published, use the quick AppImage installer above or build locally from the template:
 
 ```bash
-paru -S klementine-bin
-# or
-yay -S klementine-bin
+cp packaging/aur/PKGBUILD.template PKGBUILD
+# Replace 'SKIP' in sha256sums_x86_64 with the release .deb SHA-256 (or run updpkgsums)
+makepkg -si
 ```
-
-> Packaging maintainers can use [`packaging/aur/PKGBUILD.template`](packaging/aur/PKGBUILD.template) to generate the `klementine-bin` PKGBUILD for each release.
 
 ### Manual AppImage
 
-Download `Klementine_1.3.0_amd64.AppImage` from [GitHub Releases](https://github.com/giomarhuacho150/klementine/releases/latest):
+Download `Klementine_*_amd64.AppImage` from [GitHub Releases](https://github.com/giomarhuacho150/klementine/releases/latest):
 
 ```bash
-chmod +x Klementine_1.3.0_amd64.AppImage
-./Klementine_1.3.0_amd64.AppImage
+chmod +x Klementine_*_amd64.AppImage
+./Klementine_*_amd64.AppImage
 ```
 
 ---
 
 ## Thermal Safety
 
-Hardware fan control on Linux laptops is serious business. Klementine enforces multiple independent safety layers:
+Hardware fan control on Linux laptops requires strict safeguards. Klementine enforces multiple independent safety layers:
 
-1. **No zero-RPM traps:** Commands that write `0,0` fan targets on `ANV15` / `nitro_v4` (`linuwu_sense`) are explicitly blocked in both the Rust arbiter and `klementine-helper`.
-2. **Hysteresis-driven `fan-auto`:** Uses real `coretemp` package readings with thermal hysteresis to avoid oscillation.
-3. **Hard emergency floors:** If CPU temperature reaches `≥85 °C` or `≥92 °C`, Klementine automatically overrides custom or low manual speeds with safe minimum airflow floors.
-4. **Watchdog fail-safe (`km-thermal-watchdog`):** If the UI crashes or exits unexpectedly while a manual/curve override is active, hardware fan control automatically returns to safe thermal management.
+1. **No zero-RPM traps:** Writes of `0,0` fan targets on `ANV15` / `nitro_v4` (`linuwu_sense`) are explicitly blocked in both the Rust arbiter and `klementine-helper`, and hardware minimum floors (e.g., `25%`) are enforced and shown in the UI.
+2. **Safe `fan-auto` & hysteresis:** Returning to `Auto` routes through `klementine-helper fan-auto` using `coretemp` package readings with thermal hysteresis, avoiding `0,0` stalls and tracking active mode cleanly in `/run/klementine/fan_mode`.
+3. **Hard emergency floors (`≥85 °C` / `≥92 °C`):** Enforced directly in the Rust arbiter regardless of custom curves or low manual speeds—forcing at least `85%` airflow at `≥85 °C` and immediate `100%` cooling (bypassing smoothing) at `≥92 °C`.
+4. **Stall watchdog (`km-thermal-watchdog`) & bounded exit teardown:** If fans report `0 RPM` under load (`>78 °C` CPU or `>75 °C` active GPU), the watchdog forces safe fallback floors (`50%` / `75%`); exiting from a custom curve runs a bounded teardown (`<= 1.6 s`) that restores safe `fan-auto` control.
 
 ---
 
